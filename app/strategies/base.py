@@ -19,6 +19,9 @@ from app import metrics
 from app.db.sql import (
     DEADLOCK_DETECTED,
     EXCLUSION_VIOLATION,
+    GUARDED,
+    LAB,
+    LAZY_EXPIRE,
     LOCK_NOT_AVAILABLE,
     QUERY_CANCELED,
     UNIQUE_VIOLATION,
@@ -35,15 +38,39 @@ class IdempotencyRace(Exception):
 
 
 class BookingStrategy(ABC):
+    """`table` picks the arena:
+
+    * LAB (``bookings_lab``, no constraint): the strategy's own logic is the only guard, so
+      the race harness measures whether *it* is correct.
+    * GUARDED (``bookings``, with the exclusion constraint): production. App-level
+      strategies still run their lock / CAS / SSI protocol first, and the constraint is a
+      backstop. A 23P01 here means "the app layer let a race through and the database
+      caught it"; it is counted as ``booking_backstop_catches_total``.
+    """
+
     name: ClassVar[str]
-    table: ClassVar[str]
     description: ClassVar[str]
-    correct: ClassVar[bool] = True  # `naive` is the only one that is not
+    correct: ClassVar[bool] = True  # `naive` is the only one that is not (on its own)
+    table: str = LAB
+
+    @property
+    def backstopped(self) -> bool:
+        """True when an app-level strategy runs on the constraint-guarded table."""
+        return self.table == GUARDED and self.name not in ("constraint", "hold")
+
+    async def lazy_expire(self, conn, req: BookingRequest) -> None:
+        if self.table == GUARDED:
+            await conn.execute(LAZY_EXPIRE, {"r": req.resource_id, "s": req.during.start, "e": req.during.end})
 
     async def book(self, engine: AsyncEngine, req: BookingRequest) -> BookingResult:
         t0 = time.perf_counter()
         try:
-            result = await self._book(engine, req)
+            if self.backstopped:
+                # Exclusion checks can deadlock (40P01) when two inserters race; on the guarded
+                # table that only means "lost the race", so retry and get a clean 23P01.
+                result = await retry_on_deadlock(lambda: self._book(engine, req), 3)
+            else:
+                result = await self._book(engine, req)
         except IntegrityError as exc:
             result = self._map_integrity(exc)
         except DBAPIError as exc:
@@ -53,6 +80,11 @@ class BookingStrategy(ABC):
                 raise TooBusy("lock wait exceeded lock_timeout", retry_after_s=1) from exc
             raise
         result.strategy = self.name
+        if result.outcome is Outcome.CONFLICT:
+            caught_by_db = result.detail.startswith("db_constraint")
+            result.extra["caught_by"] = "database" if caught_by_db else "application"
+            if caught_by_db and self.backstopped:
+                metrics.BACKSTOP_CATCHES.labels(self.name).inc()
         metrics.BOOKING_LATENCY.labels(self.name).observe(time.perf_counter() - t0)
         metrics.BOOKING_ATTEMPTS.labels(self.name, result.outcome.value).inc()
         if result.retries:
