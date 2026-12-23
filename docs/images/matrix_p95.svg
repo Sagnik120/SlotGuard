@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="system-ui,sans-serif" font-size="12">
+<rect width="760" height="420" fill="white"/>
+<text x="70" y="28" font-size="16" font-weight="600">p95 booking latency vs contention</text>
+<line x1="70" x2="590" y1="360.0" y2="360.0" stroke="#e5e5e5"/>
+<text x="62" y="364.0" text-anchor="end" fill="#555">10</text>
+<line x1="70" x2="590" y1="205.0" y2="205.0" stroke="#e5e5e5"/>
+<text x="62" y="209.0" text-anchor="end" fill="#555">100</text>
+<line x1="70" x2="590" y1="50.0" y2="50.0" stroke="#e5e5e5"/>
+<text x="62" y="54.0" text-anchor="end" fill="#555">1000</text>
+<text x="70.0" y="380" text-anchor="middle" fill="#555">1</text>
+<text x="243.3" y="380" text-anchor="middle" fill="#555">10</text>
+<text x="416.7" y="380" text-anchor="middle" fill="#555">100</text>
+<text x="590.0" y="380" text-anchor="middle" fill="#555">1,000</text>
+<text x="330.0" y="405" text-anchor="middle" fill="#333">hot resources (fewer = more contention)</text>
+<text transform="translate(18,205.0) rotate(-90)" text-anchor="middle" fill="#333">p95 latency (ms, log)</text>
+<polyline fill="none" stroke="#E69F00" stroke-width="2.5" points="70.0,235.2 243.3,181.3 416.7,178.3 590.0,203.2"/>
+<circle cx="70.0" cy="235.2" r="4" fill="#E69F00"/>
+<circle cx="243.3" cy="181.3" r="4" fill="#E69F00"/>
+<circle cx="416.7" cy="178.3" r="4" fill="#E69F00"/>
+<circle cx="590.0" cy="203.2" r="4" fill="#E69F00"/>
+<rect x="610" y="51" width="14" height="4" fill="#E69F00"/>
+<text x="630" y="60" fill="#333">pessimistic</text>
+<polyline fill="none" stroke="#56B4E9" stroke-width="2.5" points="70.0,78.4 243.3,134.2 416.7,168.1 590.0,192.0"/>
+<circle cx="70.0" cy="78.4" r="4" fill="#56B4E9"/>
+<circle cx="243.3" cy="134.2" r="4" fill="#56B4E9"/>
+<circle cx="416.7" cy="168.1" r="4" fill="#56B4E9"/>
+<circle cx="590.0" cy="192.0" r="4" fill="#56B4E9"/>
+<rect x="610" y="73" width="14" height="4" fill="#56B4E9"/>
+<text x="630" y="82" fill="#333">optimistic</text>
+<polyline fill="none" stroke="#009E73" stroke-width="2.5" points="70.0,162.6 243.3,182.2 416.7,201.8 590.0,202.8"/>
+<circle cx="70.0" cy="162.6" r="4" fill="#009E73"/>
+<circle cx="243.3" cy="182.2" r="4" fill="#009E73"/>
+<circle cx="416.7" cy="201.8" r="4" fill="#009E73"/>
+<circle cx="590.0" cy="202.8" r="4" fill="#009E73"/>
+<rect x="610" y="95" width="14" height="4" fill="#009E73"/>
+<text x="630" y="104" fill="#333">constraint</text>
+<polyline fill="none" stroke="#CC79A7" stroke-width="2.5" points="70.0,163.4 243.3,142.1 416.7,130.5 590.0,126.9"/>
+<circle cx="70.0" cy="163.4" r="4" fill="#CC79A7"/>
+<circle cx="243.3" cy="142.1" r="4" fill="#CC79A7"/>
+<circle cx="416.7" cy="130.5" r="4" fill="#CC79A7"/>
+<circle cx="590.0" cy="126.9" r="4" fill="#CC79A7"/>
+<rect x="610" y="117" width="14" height="4" fill="#CC79A7"/>
+<text x="630" y="126" fill="#333">serializable</text>
+<polyline fill="none" stroke="#0072B2" stroke-width="2.5" points="70.0,196.9 243.3,220.2 416.7,223.7 590.0,223.7"/>
+<circle cx="70.0" cy="196.9" r="4" fill="#0072B2"/>
+<circle cx="243.3" cy="220.2" r="4" fill="#0072B2"/>
+<circle cx="416.7" cy="223.7" r="4" fill="#0072B2"/>
+<circle cx="590.0" cy="223.7" r="4" fill="#0072B2"/>
+<rect x="610" y="139" width="14" height="4" fill="#0072B2"/>
+<text x="630" y="148" fill="#333">temporal_pk</text>
+</svg>

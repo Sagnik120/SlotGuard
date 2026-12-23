@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="system-ui,sans-serif" font-size="12">
+<rect width="760" height="420" fill="white"/>
+<text x="70" y="28" font-size="16" font-weight="600">Successful bookings per second vs contention</text>
+<line x1="70" x2="590" y1="360.0" y2="360.0" stroke="#e5e5e5"/>
+<text x="62" y="364.0" text-anchor="end" fill="#555">0</text>
+<line x1="70" x2="590" y1="298.0" y2="298.0" stroke="#e5e5e5"/>
+<text x="62" y="302.0" text-anchor="end" fill="#555">1563.74</text>
+<line x1="70" x2="590" y1="236.0" y2="236.0" stroke="#e5e5e5"/>
+<text x="62" y="240.0" text-anchor="end" fill="#555">3127.48</text>
+<line x1="70" x2="590" y1="174.0" y2="174.0" stroke="#e5e5e5"/>
+<text x="62" y="178.0" text-anchor="end" fill="#555">4691.21</text>
+<line x1="70" x2="590" y1="112.0" y2="112.0" stroke="#e5e5e5"/>
+<text x="62" y="116.0" text-anchor="end" fill="#555">6254.95</text>
+<line x1="70" x2="590" y1="50.0" y2="50.0" stroke="#e5e5e5"/>
+<text x="62" y="54.0" text-anchor="end" fill="#555">7818.69</text>
+<text x="70.0" y="380" text-anchor="middle" fill="#555">1</text>
+<text x="243.3" y="380" text-anchor="middle" fill="#555">10</text>
+<text x="416.7" y="380" text-anchor="middle" fill="#555">100</text>
+<text x="590.0" y="380" text-anchor="middle" fill="#555">1,000</text>
+<text x="330.0" y="405" text-anchor="middle" fill="#333">hot resources (fewer = more contention)</text>
+<text transform="translate(18,205.0) rotate(-90)" text-anchor="middle" fill="#333">goodput (bookings/s)</text>
+<polyline fill="none" stroke="#E69F00" stroke-width="2.5" points="70.0,296.8 243.3,176.4 416.7,159.2 590.0,150.4"/>
+<circle cx="70.0" cy="296.8" r="4" fill="#E69F00"/>
+<circle cx="243.3" cy="176.4" r="4" fill="#E69F00"/>
+<circle cx="416.7" cy="159.2" r="4" fill="#E69F00"/>
+<circle cx="590.0" cy="150.4" r="4" fill="#E69F00"/>
+<rect x="610" y="51" width="14" height="4" fill="#E69F00"/>
+<text x="630" y="60" fill="#333">pessimistic</text>
+<polyline fill="none" stroke="#56B4E9" stroke-width="2.5" points="70.0,348.4 243.3,287.6 416.7,203.0 590.0,179.5"/>
+<circle cx="70.0" cy="348.4" r="4" fill="#56B4E9"/>
+<circle cx="243.3" cy="287.6" r="4" fill="#56B4E9"/>
+<circle cx="416.7" cy="203.0" r="4" fill="#56B4E9"/>
+<circle cx="590.0" cy="179.5" r="4" fill="#56B4E9"/>
+<rect x="610" y="73" width="14" height="4" fill="#56B4E9"/>
+<text x="630" y="82" fill="#333">optimistic</text>
+<polyline fill="none" stroke="#009E73" stroke-width="2.5" points="70.0,287.6 243.3,172.9 416.7,144.9 590.0,144.6"/>
+<circle cx="70.0" cy="287.6" r="4" fill="#009E73"/>
+<circle cx="243.3" cy="172.9" r="4" fill="#009E73"/>
+<circle cx="416.7" cy="144.9" r="4" fill="#009E73"/>
+<circle cx="590.0" cy="144.6" r="4" fill="#009E73"/>
+<rect x="610" y="95" width="14" height="4" fill="#009E73"/>
+<text x="630" y="104" fill="#333">constraint</text>
+<polyline fill="none" stroke="#CC79A7" stroke-width="2.5" points="70.0,285.4 243.3,262.3 416.7,273.8 590.0,276.2"/>
+<circle cx="70.0" cy="285.4" r="4" fill="#CC79A7"/>
+<circle cx="243.3" cy="262.3" r="4" fill="#CC79A7"/>
+<circle cx="416.7" cy="273.8" r="4" fill="#CC79A7"/>
+<circle cx="590.0" cy="276.2" r="4" fill="#CC79A7"/>
+<rect x="610" y="117" width="14" height="4" fill="#CC79A7"/>
+<text x="630" y="126" fill="#333">serializable</text>
+<polyline fill="none" stroke="#0072B2" stroke-width="2.5" points="70.0,273.4 243.3,119.8 416.7,84.5 590.0,78.2"/>
+<circle cx="70.0" cy="273.4" r="4" fill="#0072B2"/>
+<circle cx="243.3" cy="119.8" r="4" fill="#0072B2"/>
+<circle cx="416.7" cy="84.5" r="4" fill="#0072B2"/>
+<circle cx="590.0" cy="78.2" r="4" fill="#0072B2"/>
+<rect x="610" y="139" width="14" height="4" fill="#0072B2"/>
+<text x="630" y="148" fill="#333">temporal_pk</text>
+</svg>

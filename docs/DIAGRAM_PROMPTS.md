@@ -1,0 +1,129 @@
+# Diagram prompts (for Gemini or any image model)
+
+Each prompt below is self-contained: paste it as-is. Save outputs in `docs/images/` with the filename given, then reference them from README.md / DESIGN.md (`![alt](docs/images/<file>)`).
+
+**Tips**
+- Ask for **"16:9, white background, flat vector style, no 3D, no shadows, legible 14pt+ labels"**. It's already in every prompt below.
+- If the model garbles text (common with image models), ask it instead for **"the diagram as Mermaid / draw.io XML / SVG code"**, then render it on <https://mermaid.live> or <https://app.diagrams.net> and export PNG. The facts in each prompt are exact, so the code version will be accurate.
+- Check every label against the prompt before committing. A misspelled SQLSTATE in an architecture diagram is worse than no diagram.
+
+---
+
+## 1. System architecture → `architecture.png`
+
+```
+Create a clean system architecture diagram, 16:9, white background, flat vector style, no 3D, no shadows, legible 14pt+ labels, colour-blind-safe palette (blue, orange, green, grey).
+
+Title at top: "SlotGuard: contention-safe reservation engine".
+
+Left to right flow:
+1. "Clients / k6 load generator" (icon: several laptops) → arrow to
+2. "Nginx" box with subtitle "per-IP rate limit · X-Request-ID · round-robin" → arrows to
+3. Two stacked boxes "FastAPI replica 1" and "FastAPI replica 2" (subtitle "async · bounded DB pool (20, timeout 2 s)").
+   Inside/next to the API show three small labelled modules stacked vertically:
+   a. "Admission gate: waiting-room token + Redis token bucket → 429 Retry-After"
+   b. "Booking service: Idempotency-Key + strategy dispatch"
+   c. "Availability service: multirange algebra + cache-aside"
+4. On the right, two datastores (cylinders):
+   - "PostgreSQL 18" (blue) with bullet text: "tstzrange + EXCLUDE USING gist", "bookings / bookings_lab / bookings_temporal", "transactional outbox"
+   - "Redis" (red-orange) with bullet text: "token bucket (Lua)", "waiting-room tickets", "hold TTL hints", "availability cache", "notification stream"
+   Arrows: Booking service → PostgreSQL ("single INSERT, 23P01 → 409"); Availability service → PostgreSQL and → Redis; Admission gate → Redis.
+5. Bottom row: a box "Worker process" with four chips: "hold sweeper (SKIP LOCKED)", "outbox relay (backoff + dead letter)", "idempotent consumer", "lock sampler"; arrows to PostgreSQL and Redis.
+6. Bottom-right: "Prometheus" → "Grafana" with a dashed arrow from the FastAPI replicas labelled "/metrics".
+
+Add a small legend: solid arrow = request path, dashed arrow = telemetry.
+```
+
+## 2. The race condition, before and after → `race-before-after.png`
+
+```
+Create a two-panel comparison diagram, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+Left panel title: "naive: check-then-insert (READ COMMITTED)", with a red header bar.
+Show two vertical timelines labelled "Transaction 1" and "Transaction 2" next to a central "PostgreSQL" lane. Steps top to bottom:
+ 1. T1: SELECT overlap → "0 rows"
+ 2. T2: SELECT overlap → "0 rows (T1 not committed yet)"
+ 3. T1: INSERT [10:00, 11:00)
+ 4. T2: INSERT [10:00, 11:00)
+ 5. T1: COMMIT ✓
+ 6. T2: COMMIT ✓
+Bottom of the panel: a red callout "DOUBLE-BOOKED: 1,000 clients → 20 bookings of a 1-seat slot (190 overlapping pairs)".
+
+Right panel title: "constraint: EXCLUDE USING gist", with a green header bar.
+Same two timelines:
+ 1. T1: INSERT [10:00, 11:00) → "GiST probe: no conflict"
+ 2. T2: INSERT [10:00, 11:00) → "GiST probe finds T1's in-progress row → WAITS on T1"
+ 3. T1: COMMIT ✓
+ 4. T2: wakes up → "ERROR 23P01 exclusion_violation" → API returns "409 SLOT_TAKEN"
+Bottom: a green callout "0 double-bookings in every run".
+
+Between the panels, a small grey note: "Only truly overlapping requests wait. Non-overlapping bookings on the same resource never block each other."
+```
+
+## 3. Strategy comparison cheat-sheet → `strategies.png`
+
+```
+Create a 6-row comparison infographic table, 16:9, white background, flat vector style, legible 13pt+ text, colour-blind-safe colours.
+
+Columns: "Strategy" | "Mechanism" | "Who waits" | "Failure mode under contention" | "Correct?"
+Rows:
+1. naive | SELECT overlap, then INSERT (READ COMMITTED) | nobody | double-books | ❌ (red)
+2. pessimistic | SELECT … FOR UPDATE on the resource row | every writer of that resource | lock convoy; bounded by lock_timeout | ✅
+3. optimistic | version compare-and-swap + jittered retry | nobody, then retries | retry storm: 6.2× lower throughput at 1 hot resource | ✅
+4. constraint | one INSERT; EXCLUDE USING gist; 23P01 → 409 | only overlapping inserters | flat; rare 40P01 retried | ✅ (highlight this row with a soft green background and a small "default" badge)
+5. serializable | SERIALIZABLE + retry on 40001 | nobody, then aborts | flat ~2.1k/s tax from predicate-lock aborts | ✅
+6. temporal_pk | PG18 PRIMARY KEY (resource_id, during WITHOUT OVERLAPS) | only overlapping inserters | no soft-cancel; lock_timeout + retry | ✅
+Footer: "Measured: 4,000 requests · 200 clients · pool 20 · median of 3 runs · PostgreSQL 18".
+```
+
+## 4. Hold → confirm vs sweeper race → `hold-lifecycle.png`
+
+```
+Create a state-machine diagram plus a small race sequence, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+Top half: a state machine with four rounded states: "held" (amber), "confirmed" (green), "expired" (grey), "cancelled" (grey).
+Transitions:
+- start → held: "POST /holds (INSERT status='held', expires_at = now() + 5 min)"
+- held → confirmed: "POST /holds/{id}/confirm: UPDATE … WHERE status='held' AND expires_at > now()  (+ outbox event, same transaction)"
+- held → expired: "sweeper: FOR UPDATE SKIP LOCKED batch" and "lazy: next overlapping booking expires it in its own transaction"
+- held → cancelled: "DELETE /holds/{id}"
+- confirmed → cancelled: "POST /bookings/{id}/cancel"
+Annotate held and confirmed with a padlock icon and the text "blocks the slot (exclusion constraint)"; annotate expired and cancelled with "slot free".
+
+Bottom half: a small sequence titled "Confirm racing the sweeper on the same row":
+lanes "User confirm", "Row #42 lock", "Sweeper".
+Both arrive at the same time → "row lock serializes them" →
+Branch A: "sweeper first → confirm re-checks status, 0 rows → 410 HOLD_EXPIRED"
+Branch B: "confirm first → sweeper skips the locked row → 200 confirmed".
+Caption: "Postgres decides. Redis TTL is only a countdown hint."
+```
+
+## 5. Transactional outbox → `outbox.png`
+
+```
+Create a left-to-right flow diagram, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+1. Box "API: confirm booking" → arrow into a dashed rectangle labelled "ONE PostgreSQL transaction" containing two cylinders side by side: "bookings (status = confirmed)" and "outbox (topic = booking.confirmed)".
+2. Arrow from the outbox cylinder to "Relay worker" with chips "SELECT … FOR UPDATE SKIP LOCKED", "publish", "mark published_at".
+   A red side branch from the relay: "publish failed → attempts+1, next_attempt_at = now() + 2^attempts s" looping back; after 5 attempts → a grey box "dead letter (dead_at set)".
+3. Arrow from relay to "Redis Stream: slotguard:notifications".
+4. Arrow to "Consumer" → "INSERT INTO notifications(booking_id) ON CONFLICT DO NOTHING" → if inserted: "send email (once)", if conflict: "duplicate, skip".
+Bottom banner: "At-least-once delivery + idempotent consumer = effectively-once effect (never claim exactly-once)".
+```
+
+## 6. Benchmark headline chart (only if you want a styled version) → `matrix-styled.png`
+
+The repo already generates `docs/images/matrix_p95.svg` from real data. To get a styled version, give Gemini the exact numbers, and never let it invent any:
+
+```
+Create a clean line chart, 16:9, white background, flat style, legible labels, colour-blind-safe colours.
+Title: "p95 booking latency vs contention (lower is better)". X axis: "hot resources (fewer = more contention)", categorical values 1, 10, 100, 1000. Y axis: "p95 latency (ms)", logarithmic, 10 to 1000.
+Series (use EXACTLY these values):
+- optimistic (light blue): 656, 286, 173, 121
+- serializable (pink): 185, 255, 302, 319
+- constraint (green, thicker line, labelled "default"): 188, 140, 105, 103
+- pessimistic (orange): 64, 142, 149, 103
+- temporal_pk (dark blue): 113, 80, 76, 76
+Footnote: "4,000 requests · 200 clients · pool 20 · median of 3 runs · PostgreSQL 18.7 · Apple M5".
+```
+If you rerun the benchmarks on a VM (SETUP_GUIDE Part F), regenerate the SVG with `python -m bench.summarize bench/results/matrix.json` and update the numbers in this prompt.
