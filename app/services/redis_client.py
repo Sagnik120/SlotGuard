@@ -54,6 +54,7 @@ class RedisGateway:
         self.client: aioredis.Redis = aioredis.from_url(
             url, decode_responses=True, socket_timeout=socket_timeout, socket_connect_timeout=socket_timeout
         )
+        self.socket_timeout = socket_timeout
         self.breaker = CircuitBreaker()
 
     async def safe(self, fn: Callable[[aioredis.Redis], Awaitable[T]], default: T | None = None) -> T | None:

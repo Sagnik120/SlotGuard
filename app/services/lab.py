@@ -25,6 +25,9 @@ from app.errors import AppError
 from app.strategies.base import BookingStrategy
 from app.strategies.naive import NaiveStrategy
 
+# Synthetic contenders book as these ids, far above any real account id.
+LAB_USER_BASE = 900_000_000
+
 
 @dataclass
 class RaceReport:
@@ -37,6 +40,8 @@ class RaceReport:
     retries: int
     elapsed_ms: float
     resource_id: int
+    table: str = ""
+    caught_by_db: int = 0  # conflicts the exclusion constraint (not the app strategy) produced
     outcomes: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -49,7 +54,7 @@ async def new_resource(engine: AsyncEngine, kind: str = "gpu", name: str | None 
         return int(
             (
                 await conn.execute(
-                    text("INSERT INTO resources (kind, name) VALUES (:k, :n) RETURNING id"),
+                    text("INSERT INTO resources (kind, name, internal) VALUES (:k, :n, true) RETURNING id"),
                     {"k": kind, "n": name or f"lab-{uuid.uuid4().hex[:8]}"},
                 )
             ).scalar_one()
@@ -65,7 +70,7 @@ async def run_race(
     resource_id: int | None = None,
 ) -> RaceReport:
     if race_window_ms is not None and isinstance(strategy, NaiveStrategy):
-        strategy = NaiveStrategy(race_window_ms=race_window_ms)
+        strategy = NaiveStrategy(race_window_ms=race_window_ms, table=strategy.table)
     rid = resource_id or await new_resource(engine)
     start = datetime(2030, 1, 1, 10, tzinfo=UTC) + timedelta(hours=rid % 5000)
     slot = TimeRange(start, start + timedelta(hours=1))
@@ -74,7 +79,7 @@ async def run_race(
 
     async def contender(i: int):
         await go.wait()
-        req = BookingRequest(user_id=10_000 + i, resource_id=rid, during=slot, idem_key=f"race-{run_id}-{i}")
+        req = BookingRequest(user_id=LAB_USER_BASE + i, resource_id=rid, during=slot, idem_key=f"race-{run_id}-{i}")
         try:
             return await strategy.book(engine, req)
         except AppError as exc:
@@ -88,13 +93,14 @@ async def run_race(
     elapsed = (time.perf_counter() - t0) * 1000
 
     tally: Counter[str] = Counter()
-    retries = 0
+    retries = caught = 0
     for r in results:
         if isinstance(r, Exception):
             tally[type(r).__name__] += 1
         else:
             tally[r.outcome.value] += 1
             retries += r.retries
+            caught += r.extra.get("caught_by") == "database"
     async with engine.connect() as conn:
         doubles = await audit_double_bookings(conn, strategy.table, [rid])
     return RaceReport(
@@ -107,5 +113,7 @@ async def run_race(
         retries=retries,
         elapsed_ms=round(elapsed, 2),
         resource_id=rid,
+        table=strategy.table,
+        caught_by_db=caught,
         outcomes=dict(tally),
     )

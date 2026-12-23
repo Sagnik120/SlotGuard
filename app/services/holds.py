@@ -67,11 +67,13 @@ class HoldService:
         self.strategy = _HoldStrategy(ttl_s)
         self.ttl_s = ttl_s
 
-    async def create(self, req: BookingRequest) -> BookingResult:
-        result = await self.bookings.book(self.strategy, req)
+    async def create(self, req: BookingRequest, *, ttl_s: int | None = None) -> BookingResult:
+        ttl = ttl_s or self.ttl_s
+        strategy = self.strategy if ttl == self.strategy.ttl_s else _HoldStrategy(ttl)
+        result = await self.bookings.book(strategy, req)
         if result.outcome is Outcome.CREATED and result.booking and self.redis:
             b = result.booking
-            await self.redis.safe(lambda r: r.set(f"hold:{b.id}", str(b.user_id), ex=self.ttl_s))
+            await self.redis.safe(lambda r: r.set(f"hold:{b.id}", str(b.user_id), ex=ttl))
         return result
 
     async def confirm(self, hold_id: int, user_id: int) -> Booking:

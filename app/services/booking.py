@@ -9,16 +9,18 @@ Idempotency (Stripe/brandur style):
 
 from __future__ import annotations
 
-from datetime import datetime
+import json
+from datetime import UTC, datetime
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.sql import (
     DEADLOCK_DETECTED,
     EXCLUSION_VIOLATION,
     GUARDED,
+    LAZY_EXPIRE,
     TEMPORAL,
     _cols,
     find_by_idem,
@@ -27,7 +29,7 @@ from app.db.sql import (
     sqlstate,
 )
 from app.domain import Booking, BookingRequest, BookingResult, Outcome, TimeRange
-from app.errors import Conflict, IdempotencyKeyReused, NotFound, SlotTaken, TooBusy
+from app.errors import Conflict, IdempotencyKeyReused, NotFound, SlotTaken, TooBusy, ValidationFailed
 from app.services.availability import AvailabilityService
 from app.strategies.base import BookingStrategy, IdempotencyRace
 from app.util.backoff import sleep_backoff
@@ -124,6 +126,207 @@ class BookingService:
         if self.availability:
             await self.availability.invalidate(booking.resource_id)
         return booking
+
+    async def admin_cancel(self, booking_id: int, actor_id: int, reason: str = "") -> Booking:
+        """Operator override: cancel anyone's live booking or hold, with an audit entry."""
+        async with self.engine.begin() as conn:
+            row = (
+                await conn.execute(
+                    text(
+                        "UPDATE bookings SET status = 'cancelled', updated_at = now() "
+                        f"WHERE id = :i AND status IN ('held','confirmed') RETURNING {_cols(GUARDED)}"
+                    ),
+                    {"i": booking_id},
+                )
+            ).first()
+            if row is None:
+                raise NotFound(f"live booking {booking_id} not found")
+            booking = row_to_booking(row)
+            await conn.execute(
+                text("INSERT INTO outbox (topic, aggregate_id, payload) VALUES ('booking.cancelled', :a, CAST(:p AS jsonb))"),
+                {"a": booking.id, "p": json.dumps({"booking_id": booking.id, "by": "admin", "reason": reason[:200]})},
+            )
+            await conn.execute(
+                text("INSERT INTO audit_log (actor_id, action, target, details) VALUES (:a, 'booking.cancel', :t, CAST(:d AS jsonb))"),
+                {"a": actor_id, "t": f"booking:{booking.id}", "d": json.dumps({"user_id": booking.user_id, "reason": reason[:200]})},
+            )
+        if self.availability:
+            await self.availability.invalidate(booking.resource_id)
+        return booking
+
+    async def reschedule(self, booking_id: int, user_id: int, new: TimeRange, *, max_deadlock_retries: int = 3) -> Booking:
+        """Move a confirmed booking in ONE statement: UPDATE ... SET during = new.
+
+        The exclusion constraint checks the updated row against every *other* live row,
+        so a move onto a taken slot fails with 23P01 and the booking keeps its old time.
+        There is never a moment where the user holds both slots, or neither.
+        """
+        attempt = 0
+        while True:
+            try:
+                async with self.engine.begin() as conn:
+                    current = (
+                        await conn.execute(
+                            text(f"SELECT {_cols(GUARDED)} FROM bookings WHERE id = :i AND user_id = :u FOR UPDATE"),
+                            {"i": booking_id, "u": user_id},
+                        )
+                    ).first()
+                    if current is None:
+                        raise NotFound(f"booking {booking_id} not found")
+                    old = row_to_booking(current)
+                    if old.status != "confirmed":
+                        raise Conflict(f"booking is {old.status}, only confirmed bookings can be moved")
+                    if old.end <= datetime.now(UTC):
+                        raise Conflict("this booking is already over")
+                    await conn.execute(LAZY_EXPIRE, {"r": old.resource_id, "s": new.start, "e": new.end})
+                    row = (
+                        await conn.execute(
+                            text(
+                                "UPDATE bookings SET during = tstzrange(:s, :e, '[)'), updated_at = now() "
+                                f"WHERE id = :i RETURNING {_cols(GUARDED)}"
+                            ),
+                            {"s": new.start, "e": new.end, "i": booking_id},
+                        )
+                    ).one()
+                    booking = row_to_booking(row)
+                    await conn.execute(
+                        text("INSERT INTO outbox (topic, aggregate_id, payload) VALUES ('booking.rescheduled', :a, CAST(:p AS jsonb))"),
+                        {
+                            "a": booking.id,
+                            "p": json.dumps(
+                                {
+                                    "booking_id": booking.id,
+                                    "user_id": user_id,
+                                    "from": [old.start.isoformat(), old.end.isoformat()],
+                                    "to": [booking.start.isoformat(), booking.end.isoformat()],
+                                }
+                            ),
+                        },
+                    )
+                break
+            except IntegrityError as exc:
+                if sqlstate(exc) == EXCLUSION_VIOLATION:
+                    raise SlotTaken("the new time overlaps an existing booking; your booking was not changed") from exc
+                raise
+            except DBAPIError as exc:
+                if sqlstate(exc) == DEADLOCK_DETECTED and attempt < max_deadlock_retries:
+                    await sleep_backoff(attempt, 5, 100)
+                    attempt += 1
+                    continue
+                raise
+        if self.availability:
+            await self.availability.invalidate(booking.resource_id)
+        return booking
+
+    # ------------------------------------------------------------------ product reads
+    async def set_title(self, booking_id: int, title: str | None) -> None:
+        if not title or not title.strip():
+            return
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO booking_notes (booking_id, title) VALUES (:b, :t) "
+                    "ON CONFLICT (booking_id) DO UPDATE SET title = EXCLUDED.title"
+                ),
+                {"b": booking_id, "t": title.strip()[:120]},
+            )
+
+    async def list_enriched(self, user_id: int, scope: str = "upcoming", limit: int = 100) -> list[dict]:
+        where = {
+            "upcoming": "b.status IN ('confirmed','held') AND upper(b.during) > now()",
+            "past": "b.status = 'confirmed' AND upper(b.during) <= now()",
+            "cancelled": "b.status IN ('cancelled','expired')",
+            "all": "true",
+        }.get(scope)
+        if where is None:
+            raise ValidationFailed("scope must be upcoming, past, cancelled or all")
+        order = "lower(b.during) ASC" if scope == "upcoming" else "lower(b.during) DESC"
+        async with self.engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text(
+                        f"""
+                        SELECT b.id, b.resource_id, b.user_id, lower(b.during) AS start, upper(b.during) AS "end", b.status,
+                               b.created_at, b.expires_at, n.title, r.name AS space_name, r.kind AS space_kind, r.location
+                        FROM bookings b
+                        JOIN resources r ON r.id = b.resource_id
+                        LEFT JOIN booking_notes n ON n.booking_id = b.id
+                        WHERE b.user_id = :u AND NOT r.internal AND {where}
+                        ORDER BY {order} LIMIT :l
+                        """
+                    ),
+                    {"u": user_id, "l": limit},
+                )
+            ).all()
+        return [dict(r._mapping) for r in rows]
+
+    async def summary(self, user_id: int) -> dict:
+        async with self.engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT
+                          count(*) FILTER (WHERE status = 'confirmed' AND upper(during) > now())                AS upcoming,
+                          count(*) FILTER (WHERE status = 'held' AND expires_at > now())                        AS active_holds,
+                          count(*) FILTER (WHERE status = 'confirmed' AND upper(during) <= now())               AS completed,
+                          count(*) FILTER (WHERE status = 'cancelled')                                          AS cancelled,
+                          coalesce(sum(extract(epoch FROM upper(during) - lower(during))) FILTER (
+                              WHERE status = 'confirmed' AND lower(during) >= date_trunc('month', now())
+                                AND lower(during) < date_trunc('month', now()) + interval '1 month'), 0) / 3600.0 AS hours_this_month,
+                          count(DISTINCT resource_id) FILTER (WHERE status = 'confirmed')                        AS spaces_used
+                        FROM bookings WHERE user_id = :u
+                          AND resource_id IN (SELECT id FROM resources WHERE NOT internal)
+                        """
+                    ),
+                    {"u": user_id},
+                )
+            ).one()
+        return {k: (round(float(v), 1) if k == "hours_this_month" else int(v)) for k, v in row._mapping.items()}
+
+    async def inbox(self, user_id: int, limit: int = 50) -> list[dict]:
+        """The user's events as they travelled through the outbox pipeline."""
+        async with self.engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT o.id, o.topic, o.created_at, o.published_at, o.dead_at, o.attempts, o.payload,
+                               nt.sent_at AS delivered_at, b.id AS booking_id, lower(b.during) AS start, upper(b.during) AS "end",
+                               r.name AS space_name, n.title
+                        FROM outbox o
+                        JOIN bookings b ON b.id = o.aggregate_id
+                        JOIN resources r ON r.id = b.resource_id
+                        LEFT JOIN booking_notes n ON n.booking_id = b.id
+                        LEFT JOIN notifications nt ON nt.outbox_id = o.id
+                        WHERE b.user_id = :u AND NOT r.internal
+                        ORDER BY o.id DESC LIMIT :l
+                        """
+                    ),
+                    {"u": user_id, "l": limit},
+                )
+            ).all()
+        return [dict(r._mapping) for r in rows]
+
+    async def detail(self, booking_id: int, user_id: int) -> dict:
+        async with self.engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT b.id, b.resource_id, b.user_id, lower(b.during) AS start, upper(b.during) AS "end", b.status,
+                               b.created_at, b.expires_at, n.title, r.name AS space_name, r.kind AS space_kind, r.location
+                        FROM bookings b JOIN resources r ON r.id = b.resource_id
+                        LEFT JOIN booking_notes n ON n.booking_id = b.id
+                        WHERE b.id = :i AND b.user_id = :u
+                        """
+                    ),
+                    {"i": booking_id, "u": user_id},
+                )
+            ).first()
+        if row is None:
+            raise NotFound(f"booking {booking_id} not found")
+        return dict(row._mapping)
 
     async def cancel_temporal(self, booking_id: int, user_id: int) -> None:
         """Temporal PK cannot be partial, so cancel = DELETE (see temporal.py)."""
