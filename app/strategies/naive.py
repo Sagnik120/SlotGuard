@@ -21,20 +21,21 @@ from app.strategies.base import BookingStrategy
 
 class NaiveStrategy(BookingStrategy):
     name = "naive"
-    table = LAB
     description = "SELECT overlap, then INSERT (READ COMMITTED). Double-books under concurrency; control group only."
     correct = False
 
-    def __init__(self, race_window_ms: int = 0) -> None:
+    def __init__(self, race_window_ms: int = 0, *, table: str = LAB) -> None:
+        self.table = table
         # A widened window makes the race *deterministic* in tests: every contender is
         # guaranteed to finish its check before anyone inserts.
         self.race_window_ms = race_window_ms
 
     async def _book(self, engine: AsyncEngine, req: BookingRequest) -> BookingResult:
         async with engine.begin() as conn:
-            if await overlap_exists(conn, LAB, req.resource_id, req.during.start, req.during.end):
+            await self.lazy_expire(conn, req)
+            if await overlap_exists(conn, self.table, req.resource_id, req.during.start, req.during.end):
                 return BookingResult(Outcome.CONFLICT, detail="overlap_seen")
             if self.race_window_ms:
                 await asyncio.sleep(self.race_window_ms / 1000)
-            booking = await insert_booking(conn, LAB, req)
+            booking = await insert_booking(conn, self.table, req)
         return BookingResult(Outcome.CREATED, booking)

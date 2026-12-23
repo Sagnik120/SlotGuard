@@ -34,10 +34,10 @@ class _CasLost(Exception):
 
 class OptimisticStrategy(BookingStrategy):
     name = "optimistic"
-    table = LAB
     description = "version CAS on the resource row; retry with exponential backoff + full jitter."
 
-    def __init__(self, max_retries: int = 8, base_ms: float = 5.0, cap_ms: float = 200.0) -> None:
+    def __init__(self, max_retries: int = 8, base_ms: float = 5.0, cap_ms: float = 200.0, *, table: str = LAB) -> None:
+        self.table = table
         self.max_retries = max_retries
         self.base_ms = base_ms
         self.cap_ms = cap_ms
@@ -52,9 +52,10 @@ class OptimisticStrategy(BookingStrategy):
                     ).scalar_one_or_none()
                     if v is None:
                         raise NotFound(f"resource {req.resource_id} not found")
-                    if await overlap_exists(conn, LAB, req.resource_id, req.during.start, req.during.end):
+                    await self.lazy_expire(conn, req)
+                    if await overlap_exists(conn, self.table, req.resource_id, req.during.start, req.during.end):
                         return BookingResult(Outcome.CONFLICT, retries=retries, detail="overlap_seen")
-                    booking = await insert_booking(conn, LAB, req)
+                    booking = await insert_booking(conn, self.table, req)
                     res = await conn.execute(
                         text("UPDATE resources SET version = version + 1 WHERE id = :r AND version = :v"),
                         {"r": req.resource_id, "v": v},

@@ -23,13 +23,13 @@ from app.strategies.base import BookingStrategy
 
 class PessimisticStrategy(BookingStrategy):
     name = "pessimistic"
-    table = LAB
     description = "SELECT ... FOR UPDATE on the resource row, then check + insert. Correct; serializes per resource."
 
-    def __init__(self, mode: str = "row") -> None:
+    def __init__(self, mode: str = "row", *, table: str = LAB) -> None:
         if mode not in ("row", "advisory"):
             raise ValueError(mode)
         self.mode = mode
+        self.table = table
 
     async def _book(self, engine: AsyncEngine, req: BookingRequest) -> BookingResult:
         async with engine.begin() as conn:
@@ -40,9 +40,10 @@ class PessimisticStrategy(BookingStrategy):
             else:
                 await conn.execute(text("SELECT pg_advisory_xact_lock(:r)"), {"r": req.resource_id})
             # Everyone below this line holds the lock: the check and the insert are now atomic.
-            if await overlap_exists(conn, LAB, req.resource_id, req.during.start, req.during.end):
+            await self.lazy_expire(conn, req)
+            if await overlap_exists(conn, self.table, req.resource_id, req.during.start, req.during.end):
                 return BookingResult(Outcome.CONFLICT, detail="overlap_seen_under_lock")
-            booking = await insert_booking(conn, LAB, req)
+            booking = await insert_booking(conn, self.table, req)
         return BookingResult(Outcome.CREATED, booking)
 
 
@@ -50,5 +51,5 @@ class AdvisoryLockStrategy(PessimisticStrategy):
     name = "pessimistic_advisory"
     description = "pg_advisory_xact_lock(resource_id), then check + insert. Correct; no row lock needed."
 
-    def __init__(self) -> None:
-        super().__init__(mode="advisory")
+    def __init__(self, *, table: str = LAB) -> None:
+        super().__init__(mode="advisory", table=table)
