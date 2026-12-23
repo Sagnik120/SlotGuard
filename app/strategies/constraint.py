@@ -24,18 +24,12 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.db.sql import GUARDED, insert_booking
+from app.db.sql import GUARDED, LAZY_EXPIRE, insert_booking
 from app.domain import BookingRequest, BookingResult, Outcome
+from app.errors import TooBusy
 from app.strategies.base import BookingStrategy, retry_on_deadlock
 
-# Holds past their expiry that the sweeper has not reached yet still occupy the slot.
-# Expire the overlapping ones lazily, in the same transaction, so a stale hold never
-# blocks a real booking (the sweeper then only does background housekeeping).
-_LAZY_EXPIRE = text(
-    "UPDATE bookings SET status = 'expired', updated_at = now() "
-    "WHERE resource_id = :r AND during && tstzrange(:s, :e, '[)') "
-    "AND status = 'held' AND expires_at <= now()"
-)
+_LAZY_EXPIRE = LAZY_EXPIRE  # re-exported for holds.py
 
 
 class ConstraintStrategy(BookingStrategy):
@@ -44,10 +38,22 @@ class ConstraintStrategy(BookingStrategy):
     description = "Single INSERT guarded by EXCLUDE USING gist; SQLSTATE 23P01 -> 409. The DB arbitrates."
 
     async def _book(self, engine: AsyncEngine, req: BookingRequest) -> BookingResult:
-        async def attempt() -> BookingResult:
+        async def attempt(serialize: bool = False) -> BookingResult:
             async with engine.begin() as conn:
+                if serialize:
+                    # Fallback: queue behind other fallbacks for this resource. No cycle among them.
+                    await conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": req.resource_id})
+                else:
+                    # Break wait cycles fast (default deadlock_timeout is 1 s); 55P03 is retried.
+                    await conn.execute(text("SET LOCAL lock_timeout = 500"))
                 await conn.execute(_LAZY_EXPIRE, {"r": req.resource_id, "s": req.during.start, "e": req.during.end})
                 booking = await insert_booking(conn, GUARDED, req)
             return BookingResult(Outcome.CREATED, booking)
 
-        return await retry_on_deadlock(attempt)
+        try:
+            return await retry_on_deadlock(attempt, max_retries=3, retry_lock_timeout=True)
+        except TooBusy:
+            # Heavy overlap on one resource: stop racing optimistically and serialize per resource.
+            result = await retry_on_deadlock(lambda: attempt(True), max_retries=25)
+            result.retries += 3
+            return result

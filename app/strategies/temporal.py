@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.sql import TEMPORAL, insert_booking
 from app.domain import BookingRequest, BookingResult, Outcome
+from app.errors import TooBusy
 from app.strategies.base import BookingStrategy, retry_on_deadlock
 
 
@@ -34,10 +35,19 @@ class TemporalPKStrategy(BookingStrategy):
         self.max_retries = max_retries
 
     async def _book(self, engine: AsyncEngine, req: BookingRequest) -> BookingResult:
-        async def attempt() -> BookingResult:
+        async def attempt(serialize: bool = False) -> BookingResult:
             async with engine.begin() as conn:
-                await conn.execute(text(f"SET LOCAL lock_timeout = {self.lock_timeout_ms}"))
+                if serialize:
+                    # Fallback: queue behind other fallbacks for this resource. No cycle among them.
+                    await conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": req.resource_id})
+                else:
+                    await conn.execute(text(f"SET LOCAL lock_timeout = {self.lock_timeout_ms}"))
                 booking = await insert_booking(conn, TEMPORAL, req)
             return BookingResult(Outcome.CREATED, booking)
 
-        return await retry_on_deadlock(attempt, self.max_retries, retry_lock_timeout=True)
+        try:
+            return await retry_on_deadlock(attempt, 3, retry_lock_timeout=True)
+        except TooBusy:
+            result = await retry_on_deadlock(lambda: attempt(True), self.max_retries * 3)
+            result.retries += 3
+            return result

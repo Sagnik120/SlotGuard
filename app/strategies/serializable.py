@@ -20,10 +20,10 @@ from app.util.backoff import sleep_backoff
 
 class SerializableStrategy(BookingStrategy):
     name = "serializable"
-    table = LAB
     description = "Naive check-then-insert, but at SERIALIZABLE isolation; retry on 40001 with backoff."
 
-    def __init__(self, max_retries: int = 8, base_ms: float = 5.0, cap_ms: float = 200.0) -> None:
+    def __init__(self, max_retries: int = 8, base_ms: float = 5.0, cap_ms: float = 200.0, *, table: str = LAB) -> None:
+        self.table = table
         self.max_retries = max_retries
         self.base_ms = base_ms
         self.cap_ms = cap_ms
@@ -35,9 +35,10 @@ class SerializableStrategy(BookingStrategy):
                 async with engine.connect() as raw:
                     conn = await raw.execution_options(isolation_level="SERIALIZABLE")
                     async with conn.begin():
-                        if await overlap_exists(conn, LAB, req.resource_id, req.during.start, req.during.end):
+                        await self.lazy_expire(conn, req)
+                        if await overlap_exists(conn, self.table, req.resource_id, req.during.start, req.during.end):
                             return BookingResult(Outcome.CONFLICT, retries=retries, detail="overlap_seen")
-                        booking = await insert_booking(conn, LAB, req)
+                        booking = await insert_booking(conn, self.table, req)
                 return BookingResult(Outcome.CREATED, booking, retries=retries)
             except DBAPIError as exc:
                 if sqlstate(exc) != SERIALIZATION_FAILURE:
