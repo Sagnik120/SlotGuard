@@ -127,3 +127,46 @@ Series (use EXACTLY these values):
 Footnote: "4,000 requests · 200 clients · pool 20 · median of 3 runs · PostgreSQL 18.7 · Apple M5".
 ```
 If you rerun the benchmarks on a VM (SETUP_GUIDE Part F), regenerate the SVG with `python -m bench.summarize bench/results/matrix.json` and update the numbers in this prompt.
+
+## 7. Product app: who does what → `product-flow.png`
+
+```
+Create a swimlane diagram, 16:9, white background, flat vector style, legible 14pt+ labels, colour-blind-safe palette.
+
+Title: "SlotGuard web app: one booking, end to end".
+Three horizontal lanes: "Member (React app)", "API (FastAPI)", "PostgreSQL / Redis / Worker".
+
+Member lane, left to right: "Sign in (demo or email + password)" -> "Browse spaces" -> "Pick a 15/30/60-minute slot on the calendar" -> "Hold for 5 min (optional)" -> "Confirm booking" -> "Inbox: 'Booking confirmed'".
+API lane: "JWT auth (bearer token)" -> "Admission gate: rate limit / waiting room (429 Retry-After)" -> "Policy checks: opening hours, max duration, 7-day horizon" -> "Idempotency-Key lookup" -> "Strategy = constraint: one INSERT".
+Data lane: "bookings: EXCLUDE USING gist (no overlap, enforced by the database)" -> "outbox row, same transaction" -> "Worker relays outbox -> Redis stream -> idempotent consumer writes notification".
+Mark one decision diamond at the INSERT: "overlap?" -> yes: "409 SLOT_TAKEN + next free slots shown" (red); no: "201 Created" (green).
+Footer: "Admins use the same API under /api/v1/admin: spaces, bookings, conflicts, holds, outbox, audit log, live telemetry, strategy switch, race lab".
+```
+
+## 8. Request path in the Docker stack → `deployment.png`
+
+```
+Create a deployment diagram, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+Title: "docker compose up: what runs".
+Left: "Browser" -> "Nginx :80 (per-IP rate limit, X-Request-ID)". Nginx serves two things: "/ -> React single-page app (static files built into the API image, multi-stage Dockerfile: node:20 build stage -> python:3.12-slim runtime)" and "/api/* -> round-robin to API replica 1 and API replica 2".
+Middle: "api x2 (FastAPI, 1 worker each, DB pool 20, runs `alembic upgrade head` under a Postgres advisory lock at boot)" and "worker (hold sweeper, outbox relay, consumer, lock sampler)".
+Right: cylinders "PostgreSQL 18 :5432" and "Redis :6379".
+Bottom: "Prometheus :9090 scrapes /metrics" -> "Grafana :3000 (dashboard 'SlotGuard')".
+Side note box: "Production demo: the same image on Render (free), Neon Postgres, Upstash Redis; workers run inside the API process (SLOTGUARD_RUN_WORKERS_IN_API=true)".
+```
+
+## 9. Contention fallback in the constraint strategy → `constraint-fallback.png`
+
+```
+Create a flowchart, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+Title: "constraint strategy: optimistic first, serialize if it keeps losing".
+Start: "INSERT booking (single statement, EXCLUDE USING gist)". Box: "SET LOCAL lock_timeout = 500 ms".
+Decision "result?":
+ - "OK" -> green "201 Created".
+ - "23P01 exclusion_violation" -> red "409 SLOT_TAKEN (someone else committed first)".
+ - "40P01 deadlock detected  or  55P03 lock timeout (two inserters waited on each other)" -> "retry with jittered backoff (up to 3 times)". If still failing -> "FALLBACK: pg_advisory_xact_lock(resource_id), then INSERT again" -> loops to the decision, with caption "stragglers queue per resource, so they cannot form a wait cycle; up to 25 more retries".
+Footer: "Correctness never depends on this path: the database constraint always has the final say. It only decides how patiently we wait."
+```
+

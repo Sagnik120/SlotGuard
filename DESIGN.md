@@ -205,3 +205,7 @@ Availability is cached per `(resource, UTC day)` with a **per-resource generatio
 3. **Read replica** for availability reads (replica lag ≤ cache TTL is acceptable for *browsing*). The booking path always hits the primary, where the constraint lives.
 4. **Partition `bookings` by time range** (monthly). The exclusion constraint must include the partition key, so the partition key must be derived from `during`, and a booking must not straddle partitions (cap duration, or split).
 5. **Shard by tenant or region** (`resource_id → shard`). The invariant is per resource, so it never needs a cross-shard transaction. Global concerns that stay global: user identity, idempotency-key namespace (prefix with shard), and the waiting room per event.
+
+## Addendum: deadlock/lock-timeout fallback (found in Docker, Dec 2026)
+
+Under 200 concurrent overlapping requests on 3 resources, `constraint` (and, intermittently, `temporal_pk`) exhausted its optimistic retries: each lost exclusion-check race costs a deadlock-detector abort (1 s default) or a `lock_timeout`. Fix: both strategies now try 3 optimistic attempts (short `lock_timeout`, retry on 40P01/55P03), then fall back to taking `pg_advisory_xact_lock(resource_id)` before the INSERT, which serializes the stragglers per resource so they cannot form a wait cycle. Correctness is unchanged (the constraint still decides); only the retry path differs. 15/15 repeated runs of the race harness and 3/3 full-suite runs passed after the change.

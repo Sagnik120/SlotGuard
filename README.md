@@ -3,8 +3,8 @@
 **A contention-safe reservation engine for scarce shared resources (GPU nodes, proctored exam seats, lab benches) that measures which concurrency-control strategy wins under which load.**
 
 [![ci](https://github.com/Sagnik120/SlotGuard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sagnik120/SlotGuard/actions/workflows/ci.yml)
-![tests](https://img.shields.io/badge/tests-120%20(37%20unit%20·%2057%20integration%20·%2023%20concurrency%20·%203%20property)-brightgreen)
-![coverage](https://img.shields.io/badge/coverage-93%25-brightgreen)
+![tests](https://img.shields.io/badge/tests-177%20(60%20unit%20·%2091%20integration%20·%2023%20concurrency%20·%203%20property)-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-90%25-brightgreen)
 ![postgres](https://img.shields.io/badge/PostgreSQL-18-336791)
 ![python](https://img.shields.io/badge/python-3.12-blue)
 
@@ -140,13 +140,30 @@ STRATEGY=naive k6 run bench/k6/spike.js && make audit   # HTTP-level spike, then
 - **Observability.** RED metrics, per-strategy attempt, retry and latency histograms, pool gauges, lock-waiter sampling from `pg_stat_activity`, outbox backlog, a provisioned Grafana dashboard, JSON logs with request IDs.
 - **Property-based tests (Hypothesis).** Random concurrent interleavings of book, hold, cancel and confirm never violate the invariant. The Python overlap check is verified against Postgres' `&&`.
 
+## The app
+
+SlotGuard is a full-stack booking product built on that engine: a React + TypeScript SPA served by FastAPI.
+
+| Surface | What you can do |
+|---|---|
+| **Landing** (`/`) | Live counters, including the double-booking SQL audit; a live race (naive code on the unguarded table vs. the same code behind the constraint); the benchmark matrix |
+| **Member app** (`/app`) | Browse 16 rooms, desks, GPU nodes, studios and more; day slot grid; book, hold with a countdown then confirm, weekly recurring series, atomic reschedule, cancel, `.ics` export, notification inbox showing each event's outbox path |
+| **Admin console** (`/admin`) | Switch the production strategy live; toggle the rate limiter, waiting room and booking freeze; race lab (lab vs. production arena); live p50/p95/p99 telemetry and backstop catches; conflict center with first-come-first-served repair; holds, outbox, dead letters, spaces editor, users, audit log; demo reset |
+
+**Demo accounts** (one-click buttons on `/login`; the password is `slotguard-demo`):
+
+- `demo@slotguard.dev`: member
+- `admin@slotguard.dev`: admin
+
+Auth uses scrypt-hashed passwords and HS256 JWTs. `X-User-Id` is accepted only when `SLOTGUARD_ALLOW_USER_HEADER=true` (benchmark mode). Member bookings always land in the `bookings` table, so whichever strategy the admin picks, the exclusion constraint is the final backstop. The race lab writes to `bookings_lab`, which has no constraint, so you can watch naive code double-book.
+
 ## Quick start
 
 ```bash
-docker compose up --build -d      # api ×2, worker, postgres 18, redis, nginx, prometheus, grafana
-open http://localhost             # race-lab demo page
+docker compose up --build -d      # builds the SPA too; api x2, worker, postgres 18, redis, nginx, prometheus, grafana
+open http://localhost             # landing page -> "Try the demo"
 open http://localhost/docs        # OpenAPI / Swagger
-open http://localhost:3000        # Grafana → SlotGuard dashboard
+open http://localhost:3000        # Grafana -> SlotGuard dashboard
 ```
 
 Without Docker:
@@ -154,21 +171,24 @@ Without Docker:
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 cp .env.example .env              # point at your Postgres 16+ (18 for temporal_pk) and Redis
-make migrate run                  # API on :8000
-make worker                       # in another terminal
+make web                          # npm ci + vite build -> app/static/dist
+make migrate run                  # API + SPA on :8000; demo data seeds on startup
+make worker                       # in another terminal (or SLOTGUARD_RUN_WORKERS_IN_API=true)
+make web-dev                      # optional: hot-reload UI on :5173, proxied to :8000
 ```
 
 ```bash
-# book (the constraint strategy is the default)
-curl -s -XPOST localhost:8000/api/v1/bookings -H 'content-type: application/json' \
-  -H 'X-User-Id: 1' -H 'Idempotency-Key: 7f3c' \
-  -d '{"resource_id":1,"start":"2030-03-01T10:00:00Z","end":"2030-03-01T11:00:00Z"}'
+# API as a member: token from the demo login, then book
+TOKEN=$(curl -s -XPOST localhost:8000/api/v1/auth/demo -H 'content-type: application/json' \
+  -d '{"role":"member"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -s localhost:8000/api/v1/spaces -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Tests
 
 ```bash
-make test        # 120 tests: 37 unit · 57 integration · 23 concurrency · 3 property (Hypothesis) · 93% line coverage
+make test        # 177 tests: 60 unit · 91 integration · 23 concurrency · 3 property (Hypothesis) · 90% line coverage
+make web-test    # frontend: typecheck + 11 Vitest tests
 ```
 
 The integration, concurrency and property tests run against **real PostgreSQL 18 and Redis**, and the schema is built by the **real Alembic migration**. CI runs every suite on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)). The race harness is deterministic. Contenders park on an `asyncio.Event` barrier and are released together. `naive` gets a widened check→insert window so its failure never flakes, and correct strategies are tested without one. The isolation tests interleave two transactions' statements by hand, so they never depend on timing.

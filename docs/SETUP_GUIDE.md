@@ -5,7 +5,7 @@ This guide covers everything that needs a browser, an account or your own machin
 | Part | What | Time | Needed for |
 |---|---|---|---|
 | A | Install the tools on your Mac | 15 min | everything |
-| B | Run the full stack locally with Docker | 10 min | screenshots, GIF, Grafana |
+| B | Run the full stack locally with Docker (+ frontend tests) | 15 min | screenshots, GIF, Grafana |
 | C | Put the code on GitHub + turn on CI | 15 min | CI badge, recruiters |
 | D | *(Optional, later)* Deploy a free live demo (Neon + Upstash + Render) | 40 min | a public link |
 | E | Capture the README visuals (GIF, screenshots, diagrams) | 30 min | README polish |
@@ -37,13 +37,18 @@ This guide covers everything that needs a browser, an account or your own machin
 brew install python@3.12 k6 libpq
 brew link --force libpq        # gives you the `psql` command
 ```
+> **If `brew link` errors** with "Target /opt/homebrew/bin/clusterdb is a symlink belonging to postgresql@18": ignore it. That means PostgreSQL 18 is already installed and already provides `psql`. Check with `psql --version`. If it prints a version, you are done with A3; do **not** use `--overwrite`. (If `psql` is not found, run `export PATH="/opt/homebrew/opt/libpq/bin:$PATH"` and add the same line to `~/.zshrc`.)
+
+### A3b. Node.js (only needed to run the frontend tests/dev server on your Mac)
+The Docker build compiles the React app inside the image, so **Docker alone is enough to run everything**. Install Node only if you want `make web-test` or `make web-dev`: `brew install node@20` (then `brew link --overwrite node@20` if `node --version` is not v20+), and run `cd web && npm ci` once.
 
 ### A4. Python environment for the repo
 ```bash
 cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
-python3.12 -m venv .venv            # skip if the .venv folder already exists
+python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
+> **Do not paste comments into the terminal.** zsh treats `# skip if ...` as arguments, so an earlier version of this line created junk virtualenv folders named `#`, `skip`, `if`, `the`, `folder`, `already`, `exists` (thousands of files that then showed up in `git status`). If you see those folders, delete them: `rm -rf '#' skip if the folder already exists`. If `.venv` already exists, running the first command again is harmless.
 
 ---
 
@@ -60,7 +65,8 @@ Open these in your browser:
 
 | URL | What you should see |
 |---|---|
-| <http://localhost> | the **SlotGuard race lab** page. Click **Race every strategy**: `naive` shows red double-bookings, every other row shows green `0 ✓` |
+| <http://localhost> | the **SlotGuard web app** (React): landing page → **Try the demo** (member) or **Admin demo**. Demo logins: `demo@slotguard.dev` (member) and `admin@slotguard.dev` (admin), password `slotguard-demo` |
+| <http://localhost/admin/race-lab> (after admin login; sidebar → *Race lab*) | click **Race every strategy**: `naive` shows red double-bookings, every other row shows green `0 ✓`. This is the GIF for Part E |
 | <http://localhost/docs> | Swagger UI with all endpoints |
 | <http://localhost:3000> | Grafana. Left menu → **Dashboards** → folder **SlotGuard** → **SlotGuard** (log in with `admin` / `admin` if asked, then click **Skip**) |
 | <http://localhost:9090/targets> | Prometheus: two `slotguard-api` targets, both **UP** |
@@ -70,7 +76,8 @@ Run the test suite against the Docker database (in a second Terminal tab):
 docker compose exec postgres createdb -U slotguard slotguard_test
 export SLOTGUARD_TEST_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard_test
 export SLOTGUARD_TEST_REDIS_URL=redis://localhost:6379/15
-make test            # expect: 120 passed
+make test            # expect: 177 passed (a one-off failure is a bug: see docs/PHASE_B_RESULTS.md)
+make web-test        # optional, needs Node (A3b): typecheck + 11 frontend tests
 ```
 
 Seed 5M rows and run the benchmarks locally (optional, about 15 minutes):
@@ -82,7 +89,10 @@ python -m bench.summarize bench/results/spike.json bench/results/matrix.json
 
 > **k6 on macOS:** macOS only queues 128 pending TCP connections by default, so a 1,000-VU spike from a Mac shows `connection reset by peer`. Before running k6 locally, run `sudo sysctl -w kern.ipc.somaxconn=4096` (this resets on reboot), or run k6 from the Linux VM in Part F.
 
-Stop everything with `docker compose down`, or `docker compose down -v` to also delete the database volume.
+Stop everything with `docker compose down`. Use `docker compose down -v` only when you really want to delete the database volume (it erases all data; the app re-seeds demo data on the next start).
+
+> **Two API replicas start at the same time**, and both run `alembic upgrade head`. The migration runner takes a Postgres advisory lock (`migrations/env.py`) so they take turns. If you ever see `column ... already exists` in the api logs, you are on an old image: `docker compose up --build -d`.
+> **After changing code**, rebuild with `docker compose up --build -d`; plain `up` reuses the old image.
 
 ---
 
@@ -101,7 +111,8 @@ Run:
 cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
 git init -b main
 git add .
-git status                      # check: NO .env file and NO .venv folder in the list
+git status --short | wc -l      # expect roughly 150-250 files. Thousands means something is not ignored: STOP
+git status                      # check: NO .env, NO .venv, NO node_modules, NO dist folder in the list
 git commit -m "SlotGuard v1.0.0: contention-safe reservation engine"
 git remote add origin https://github.com/Sagnik120/SlotGuard.git
 git push -u origin main
@@ -109,6 +120,8 @@ git push -u origin main
 If Git asks for a password, use a **Personal Access Token**: GitHub → your avatar → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token**, tick **repo**, generate, copy, and paste it as the password.
 
 > A clean commit history matters (Playbook §4). For later changes, make small commits with clear messages, e.g. `bench: add 2,000-VU backpressure run`.
+
+> **What must never be committed** (all already in `.gitignore`): `.venv/`, `web/node_modules/` (~10,000 files), `app/static/dist/` (build output), `.env`, `__pycache__/`, `.hypothesis/`, `*.egg-info/`. If an earlier `git add` already staged them, git keeps tracking them even after `.gitignore` is fixed. Easiest fix for a repo with no pushed history: delete the hidden `.git` folder (`rm -rf .git`) and redo C2 from `git init -b main`.
 
 ### C3. Badge links
 The README badge already points at `Sagnik120/SlotGuard`. Name the GitHub repo exactly `SlotGuard` so the badge resolves; it shows "passing" after the first CI run.
@@ -166,10 +179,14 @@ The demo runs the API and workers in **one** free Render web service (`SLOTGUARD
    | `SLOTGUARD_DB_POOL_SIZE` | `10` |
    | `SLOTGUARD_ADMISSION_SECRET` | any long random string (e.g. run `openssl rand -hex 32` in Terminal) |
    | `WEB_CONCURRENCY` | `1` |
+   | `SLOTGUARD_JWT_SECRET` | another long random string (`openssl rand -hex 32`); **required**, logins are signed with it |
+   | `SLOTGUARD_ENV` | `prod` |
+   | `SLOTGUARD_SEED_DEMO_ON_STARTUP` | `true` (creates the demo spaces and the two demo logins on first boot) |
+   | `SLOTGUARD_ALLOW_USER_HEADER` | `false` (never `true` on a public URL) |
 
 5. Open **Advanced** → **Health Check Path** → `/healthz`.
-6. Click **Create Web Service**. The first deploy takes ~5 minutes. The logs should end with JSON lines like `"msg": "slotguard up: strategies=[...]"`. The container runs `alembic upgrade head` automatically before starting.
-7. Open your service URL (shown at the top of the Render page, ending in `.onrender.com`) and click **Race every strategy**. Also open `/docs` and `/readyz` (expect `"db": true, "redis": true`).
+6. Click **Create Web Service**. The first deploy takes ~5 minutes. The logs should end with JSON lines like `"msg": "slotguard up: strategies=[...]"`. The container runs `alembic upgrade head` automatically before starting, and the Docker build compiles the React app (Render needs no Node setup; the first build is slower, ~6-8 min).
+7. Open your service URL (shown at the top of the Render page, ending in `.onrender.com`), click **Admin demo**, go to **Race lab** and click **Race every strategy**. Also open `/docs` and `/readyz` (expect `"db": true, "redis": true`).
 
 > **Free-tier behaviour:** Render puts free services to sleep after ~15 minutes idle, and the first request then takes ~30-50 s to wake it. Before sharing the link (or an interview), open it once to warm it up. Do **not** run benchmarks against the free tier; its numbers are meaningless (use Part F).
 
@@ -207,6 +224,8 @@ The README and DESIGN.md already contain Mermaid diagrams, which GitHub renders 
 
 ## Part F: Benchmarks on a fixed cloud VM (optional, for later)
 
+> **Skipping this is fine.** The README numbers then come from your Mac (state that in the Environment line). Go straight from Part E to Part G.
+
 Laptop numbers are fine for development, but resume numbers should come from a machine anyone could rent. Example: a **DigitalOcean** droplet (AWS EC2 `c7g.xlarge` works the same way).
 
 1. Go to <https://www.digitalocean.com> → sign up (new accounts usually get free credit).
@@ -238,7 +257,7 @@ Laptop numbers are fine for development, but resume numbers should come from a m
 
 1. On GitHub: repo page → **Releases** (right sidebar) → **Create a new release**.
 2. **Choose a tag** → type `v1.0.0` → **Create new tag**.
-3. Title: `v1.0.0: six strategies, measured`. In the description, paste the "v1.0.0" section of `CHANGELOG.md`.
+3. Title: `v1.0.0: six strategies, measured` (or `v2.0.0` if your CHANGELOG has a 2.0.0 section for the web app). In the description, paste the "v1.0.0" section of `CHANGELOG.md`.
 4. Click **Publish release**.
 
 ---

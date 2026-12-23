@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.0: full-stack app
+- React 18 + TypeScript SPA (Vite) served by FastAPI: landing page with live race and benchmark matrix, member booking app, admin console.
+- Accounts: register/login, scrypt password hashing, HS256 JWT, member/admin roles, one-click demo accounts and seeded demo data.
+- Production strategy selectable at runtime (`runtime_config`, audited); every app-level strategy is backstopped by the exclusion constraint, with backstop catches measured.
+- Booking policy (opening hours, max duration, no past bookings), slot grids, atomic reschedule, titles, `.ics` export, notification inbox.
+- Admin: live telemetry from Prometheus, conflict audit and first-come-first-served repair, contention hotspots, holds/outbox/dead-letter tools, spaces editor, users, audit log, booking freeze, waiting-room toggle.
+- Migration 0002 (product schema); 177 backend tests plus vitest frontend tests; CI frontend job; Docker image builds the SPA.
+- Fix: the in-API stream consumer blocked longer than the Redis socket timeout.
+
 ## v1.0.0
 - Six booking strategies behind one interface: naive (control), pessimistic (row / advisory), optimistic CAS, GiST exclusion constraint, SERIALIZABLE, PG18 temporal PK.
 - Deterministic race-reproduction harness and hand-interleaved isolation-level proofs.
