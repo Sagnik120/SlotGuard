@@ -12,13 +12,15 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import metrics
+from app.api.v1.admin import router as admin_router
+from app.api.v1.product import router as product_router
 from app.api.v1.routes import router
 from app.config import Settings, get_settings
 from app.context import AppContext
@@ -28,7 +30,13 @@ from app.services.redis_client import RedisGateway
 from app.strategies.registry import build_strategies, temporal_table_exists
 
 log = logging.getLogger("slotguard")
-STATIC = Path(__file__).parent / "static"
+# The React app (web/) builds into app/static/dist; FastAPI serves it with an SPA fallback.
+WEB_DIST = Path(__file__).parent / "static" / "dist"
+NOT_BUILT = """<!doctype html><meta charset=utf-8><title>SlotGuard</title>
+<body style="font:16px system-ui;max-width:640px;margin:4rem auto;padding:0 1rem">
+<h1>SlotGuard API is running</h1><p>The web app has not been built in this checkout yet.
+Run <code>make web</code> (needs Node 20+), then reload. Meanwhile: <a href="/docs">API docs</a> &middot;
+<a href="/readyz">readiness</a> &middot; <a href="/metrics">metrics</a>.</p></body>"""
 
 
 class JsonFormatter(logging.Formatter):
@@ -60,6 +68,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redis = RedisGateway(settings.redis_url)
         strategies = build_strategies(settings, temporal_available=await temporal_table_exists(engine))
         app.state.ctx = AppContext.build(settings, engine, redis, strategies)
+        if settings.seed_demo_on_startup and settings.demo_enabled:
+            from app.demo import seed
+
+            try:
+                log.info("demo seed: %s", await seed(engine, settings.site_timezone))
+            except Exception:  # noqa: BLE001 - the API must still come up (e.g. migrations not run yet)
+                log.exception("demo seed failed")
         metrics.DB_POOL_SIZE.set(settings.db_pool_size)
         stop = asyncio.Event()
         tasks: list[asyncio.Task] = []
@@ -144,6 +159,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(envelope("INTERNAL", "internal server error", _rid(request)), status_code=500)
 
     app.include_router(router)
+    app.include_router(product_router)
+    app.include_router(admin_router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz():
@@ -167,9 +184,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def prom():
         return PlainTextResponse(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
-    @app.get("/", include_in_schema=False)
-    async def index():
-        return FileResponse(STATIC / "index.html")
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str):
+        """Static assets if they exist, otherwise index.html so client-side routes deep-link."""
+        if path.startswith(("api/", "docs", "redoc", "openapi")):
+            return JSONResponse(envelope("NOT_FOUND", f"no route /{path}", None), status_code=404)
+        if path:
+            candidate = (WEB_DIST / path).resolve()
+            if candidate.is_file() and WEB_DIST.resolve() in candidate.parents:
+                headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else {}
+                return FileResponse(candidate, headers=headers)
+        index = WEB_DIST / "index.html"
+        if index.is_file():
+            return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(NOT_BUILT)
 
     return app
 
