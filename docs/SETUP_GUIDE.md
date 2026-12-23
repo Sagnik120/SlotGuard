@@ -7,9 +7,9 @@ This guide covers everything that needs a browser, an account or your own machin
 | A | Install the tools on your Mac | 15 min | everything |
 | B | Run the full stack locally with Docker | 10 min | screenshots, GIF, Grafana |
 | C | Put the code on GitHub + turn on CI | 15 min | CI badge, recruiters |
-| D | Deploy a free live demo (Neon + Upstash + Render) | 40 min | the "live link" |
+| D | *(Optional, later)* Deploy a free live demo (Neon + Upstash + Render) | 40 min | a public link |
 | E | Capture the README visuals (GIF, screenshots, diagrams) | 30 min | README polish |
-| F | Run the benchmarks on a fixed cloud VM (optional, recommended) | 60 min | resume-grade numbers |
+| F | *(Optional, later)* Run the benchmarks on a fixed cloud VM | 60 min | cloud-VM numbers |
 | G | Tag a release | 5 min | GitHub checklist |
 
 > **Note on what already ran:** the tests and benchmarks were run on your Mac against a *temporary* PostgreSQL 18 and Redis (Homebrew binaries, with data in a temp folder). That temporary data may disappear after a reboot. Docker (Part B) is the permanent, reproducible way to run everything.
@@ -91,27 +91,27 @@ Stop everything with `docker compose down`, or `docker compose down -v` to also 
 ### C1. Create the repository (browser)
 1. Go to <https://github.com> and sign in.
 2. Top-right **+** icon → **New repository**.
-3. **Repository name:** `slotguard`. **Description:** `Contention-safe reservation engine. Six concurrency-control strategies benchmarked on PostgreSQL 18`.
+3. **Repository name:** `SlotGuard`. **Description:** `Contention-safe reservation engine. Six concurrency-control strategies benchmarked on PostgreSQL 18`.
 4. Choose **Public**. Do **not** tick "Add a README", ".gitignore" or "license" (the repo already has them).
 5. Click **Create repository**. Keep the page open; it shows your repo URL.
 
 ### C2. Push the code (Terminal)
-Replace `<your-github-username>` with your username:
+Run:
 ```bash
 cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
 git init -b main
 git add .
 git status                      # check: NO .env file and NO .venv folder in the list
 git commit -m "SlotGuard v1.0.0: contention-safe reservation engine"
-git remote add origin https://github.com/<your-github-username>/slotguard.git
+git remote add origin https://github.com/Sagnik120/SlotGuard.git
 git push -u origin main
 ```
 If Git asks for a password, use a **Personal Access Token**: GitHub → your avatar → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token**, tick **repo**, generate, copy, and paste it as the password.
 
 > A clean commit history matters (Playbook §4). For later changes, make small commits with clear messages, e.g. `bench: add 2,000-VU backpressure run`.
 
-### C3. Fix the badge links
-In `README.md`, replace `<your-github-username>` (2 places) with your username, then commit and push.
+### C3. Badge links
+The README badge already points at `Sagnik120/SlotGuard`. Name the GitHub repo exactly `SlotGuard` so the badge resolves; it shows "passing" after the first CI run.
 
 ### C4. Check CI
 1. On the repo page click the **Actions** tab. If asked, click **I understand my workflows, go ahead and enable them**.
@@ -120,13 +120,14 @@ In `README.md`, replace `<your-github-username>` (2 places) with your username, 
 
 ### C5. Make the repo look finished
 On the repo page, click the ⚙️ gear next to **About** (right side):
-- **Website:** your live demo URL (after Part D).
 - **Topics:** `postgresql`, `concurrency`, `fastapi`, `redis`, `system-design`, `benchmarking`, `distributed-systems`, `python`.
-- Save. Then pin the repo: your GitHub profile → **Customize your pins** → tick `slotguard`.
+- Save. Then pin the repo: your GitHub profile → **Customize your pins** → tick `SlotGuard`.
 
 ---
 
-## Part D: Free live demo (Neon Postgres + Upstash Redis + Render)
+## Part D: Free live demo (Neon Postgres + Upstash Redis + Render), optional, for later
+
+> Skipped for v1.0. When you do it, add a **Live demo** link to the README header and the GitHub **About → Website** field. Until then, the README advertises the one-command Docker run instead, so nothing looks unfinished.
 
 The demo runs the API and workers in **one** free Render web service (`SLOTGUARD_RUN_WORKERS_IN_API=true`).
 
@@ -168,12 +169,12 @@ The demo runs the API and workers in **one** free Render web service (`SLOTGUARD
 
 5. Open **Advanced** → **Health Check Path** → `/healthz`.
 6. Click **Create Web Service**. The first deploy takes ~5 minutes. The logs should end with JSON lines like `"msg": "slotguard up: strategies=[...]"`. The container runs `alembic upgrade head` automatically before starting.
-7. Open `https://<your-service>.onrender.com/` and click **Race every strategy**. Also open `/docs` and `/readyz` (expect `"db": true, "redis": true`).
+7. Open your service URL (shown at the top of the Render page, ending in `.onrender.com`) and click **Race every strategy**. Also open `/docs` and `/readyz` (expect `"db": true, "redis": true`).
 
 > **Free-tier behaviour:** Render puts free services to sleep after ~15 minutes idle, and the first request then takes ~30-50 s to wake it. Before sharing the link (or an interview), open it once to warm it up. Do **not** run benchmarks against the free tier; its numbers are meaningless (use Part F).
 
 ### D4. Put the link everywhere
-- README: replace `<add your URL after deploying, see docs/SETUP_GUIDE.md>` with your Render URL.
+- README: add `**Live demo:** <your Render URL>` above the "Run it in one command" line.
 - GitHub **About → Website** (Part C5).
 - Your resume project line.
 
@@ -204,7 +205,7 @@ The README and DESIGN.md already contain Mermaid diagrams, which GitHub renders 
 
 ---
 
-## Part F: Benchmarks on a fixed cloud VM (recommended before quoting numbers)
+## Part F: Benchmarks on a fixed cloud VM (optional, for later)
 
 Laptop numbers are fine for development, but resume numbers should come from a machine anyone could rent. Example: a **DigitalOcean** droplet (AWS EC2 `c7g.xlarge` works the same way).
 
@@ -218,7 +219,7 @@ Laptop numbers are fine for development, but resume numbers should come from a m
    curl -fsSL https://get.docker.com | sh
    apt-get install -y make python3-venv python3-pip postgresql-client
    snap install k6 || (curl -sL https://dl.k6.io/key.gpg | gpg --dearmor -o /usr/share/keyrings/k6.gpg && echo "deb [signed-by=/usr/share/keyrings/k6.gpg] https://dl.k6.io/deb stable main" > /etc/apt/sources.list.d/k6.list && apt-get update && apt-get install -y k6)
-   git clone https://github.com/<your-github-username>/slotguard.git && cd slotguard
+   git clone https://github.com/Sagnik120/SlotGuard.git && cd SlotGuard
    docker compose up --build -d
    python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
    export SLOTGUARD_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard
@@ -226,7 +227,7 @@ Laptop numbers are fine for development, but resume numbers should come from a m
    ```
 6. Copy the results back to your Mac (run this **on your Mac**):
    ```bash
-   scp -r root@<droplet-ip>:slotguard/bench/results ./bench/results-vm
+   scp -r root@<droplet-ip>:SlotGuard/bench/results ./bench/results-vm
    ```
 7. Update the README benchmark tables and the **Environment** line (`DigitalOcean CPU-Optimized 4 vCPU / 8 GB, Ubuntu 24.04, Docker limits from docker-compose.yml`).
 8. **Destroy the droplet** when done (Droplet page → **Destroy**) so it stops billing.

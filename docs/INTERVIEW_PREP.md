@@ -4,7 +4,7 @@ Answers are grounded in this repo's code and measured data. Practise saying each
 
 ## Resume bullets (XYZ)
 
-Numbers below were **measured on a laptop** (Apple M5, PG 18.7, pool 20, median of 3 runs). Rerun on a fixed VM (SETUP_GUIDE Part F) and update before quoting them as final, and keep the environment in the README.
+Numbers below were **measured on a laptop** (Apple M5, PG 18.7, pool 20, median of 3 runs). When quoting them, say "on a laptop, 3-run median". The environment is recorded in the README.
 
 - Eliminated double-bookings under a 1,000-client registration spike (naive check-then-insert: **20 bookings of a 1-seat slot, 190 overlapping pairs → 0**) by enforcing non-overlap with a PostgreSQL GiST exclusion constraint on `tstzrange`, benchmarked against row locks, optimistic CAS, SERIALIZABLE and PG18 temporal keys.
 - Mapped the concurrency-strategy trade-off across 1–1,000 hot resources, showing optimistic CAS delivers **6.2× lower goodput** (294 vs 1,826 bookings/s, 13.9k retries) at peak contention while the exclusion constraint never retries, using a reproducible 60-cell benchmark matrix and Hypothesis property tests.

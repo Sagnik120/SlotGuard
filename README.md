@@ -2,7 +2,7 @@
 
 **A contention-safe reservation engine for scarce shared resources (GPU nodes, proctored exam seats, lab benches) that measures which concurrency-control strategy wins under which load.**
 
-[![ci](https://github.com/<your-github-username>/slotguard/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-github-username>/slotguard/actions/workflows/ci.yml)
+[![ci](https://github.com/Sagnik120/SlotGuard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sagnik120/SlotGuard/actions/workflows/ci.yml)
 ![tests](https://img.shields.io/badge/tests-120%20(37%20unit%20·%2057%20integration%20·%2023%20concurrency%20·%203%20property)-brightgreen)
 ![coverage](https://img.shields.io/badge/coverage-93%25-brightgreen)
 ![postgres](https://img.shields.io/badge/PostgreSQL-18-336791)
@@ -10,7 +10,7 @@
 
 > **The invariant.** No two live bookings for the same resource may overlap, **enforced by PostgreSQL, not by application code.**
 
-**Live demo:** `<add your URL after deploying, see docs/SETUP_GUIDE.md>` · [API docs (`/docs`)](#quick-start) · [Design](DESIGN.md) · [ADRs](docs/adr/) · [Benchmarks](#benchmarks)
+**Run it in one command:** [`docker compose up`](#quick-start) → race-lab demo at `/`, Swagger at `/docs`, Grafana at `:3000` · [Design](DESIGN.md) · [ADRs](docs/adr/) · [Benchmarks](#benchmarks) · [Interview notes](docs/INTERVIEW_PREP.md)
 
 ---
 
@@ -69,7 +69,7 @@ class BookingStrategy(ABC):
 
 ## Benchmarks
 
-**Environment (fixed for every run):** Apple M5 (10 cores, 16 GB), macOS 27, PostgreSQL 18.7 (Homebrew, `max_connections=300`, default `shared_buffers`), Redis 8, Python 3.12, SQLAlchemy 2 + asyncpg, **pool = 20**, in-process client (no HTTP, so the DB is the variable). **Every cell is the median of 3 runs.** These are laptop numbers; see [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md#part-f-run-the-benchmarks-on-a-fixed-cloud-vm) for the cloud-VM rerun.
+**Environment (fixed for every run):** Apple M5 (10 cores, 16 GB), macOS 27, PostgreSQL 18.7 (Homebrew, `max_connections=300`, default `shared_buffers`), Redis 8, Python 3.12, SQLAlchemy 2 + asyncpg, **pool = 20**, in-process client (no HTTP, so the DB is the variable). **Every cell is the median of 3 runs.** Everything is reproducible with the commands below; [bench/run_matrix.sh](bench/run_matrix.sh) reruns the full sweep on any machine.
 
 ### Strategy × contention
 
