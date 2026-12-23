@@ -38,6 +38,16 @@ class TooBusy(AppError):
         super().__init__(message, headers={"Retry-After": str(retry_after_s)}, **kw)
 
 
+class Unauthorized(AppError):
+    status_code = 401
+    code = "UNAUTHORIZED"
+
+
+class Forbidden(AppError):
+    status_code = 403
+    code = "FORBIDDEN"
+
+
 class NotFound(AppError):
     status_code = 404
     code = "NOT_FOUND"

@@ -55,6 +55,20 @@ class Settings(BaseSettings):
     outbox_max_attempts: int = 5
     outbox_interval_s: float = 1.0
 
+    # --- auth -----------------------------------------------------------------------------
+    jwt_secret: str = Field(default="dev-only-jwt-secret-change-me", repr=False)
+    jwt_ttl_s: int = 12 * 3600
+    # Benchmark-only: accept a bare `X-User-Id` header instead of a bearer token, so k6 can
+    # impersonate thousands of users without logging each one in. Never enable in public.
+    allow_user_header: bool = False
+    login_max_failures: int = 10  # per email per 15 minutes (Redis counter)
+
+    # --- product ------------------------------------------------------------------------
+    site_timezone: str = "Asia/Kolkata"  # opening hours and day grids are evaluated here
+    demo_enabled: bool = True  # one-click demo member/admin accounts
+    seed_demo_on_startup: bool = True  # idempotent: seeds spaces + demo users once
+    runtime_config_ttl_s: float = 2.0  # how stale an admin switch may be on another replica
+
     # --- misc -----------------------------------------------------------------------------
     lab_enabled: bool = True  # /api/v1/lab/race live demo endpoint
     run_workers_in_api: bool = False  # handy for single-process demos
