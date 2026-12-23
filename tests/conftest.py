@@ -26,7 +26,9 @@ from app.config import Settings
 TEST_DB = os.environ.get("SLOTGUARD_TEST_DATABASE_URL", "postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard_test")
 TEST_REDIS = os.environ.get("SLOTGUARD_TEST_REDIS_URL", "redis://localhost:6379/15")
 
-TABLES = "bookings, bookings_lab, outbox, notifications, seat_claims, seat_pools, resources"
+TABLES = (
+    "booking_notes, bookings, bookings_lab, outbox, notifications, seat_claims, seat_pools, resources, users, runtime_config, audit_log"
+)
 
 
 async def _db_reachable() -> bool:
@@ -91,6 +93,10 @@ def make_settings(**overrides) -> Settings:
         waiting_room_enabled=False,
         hold_ttl_s=300,
         log_level="WARNING",
+        allow_user_header=True,  # most tests speak X-User-Id; auth tests use real tokens
+        seed_demo_on_startup=False,
+        runtime_config_ttl_s=0.0,  # admin switches visible immediately inside a test
+        jwt_secret="test-secret",
     )
     base.update(overrides)
     return Settings(**base)
@@ -162,3 +168,26 @@ async def make_resource(engine: AsyncEngine, kind: str = "gpu", name: str = "r")
                 await conn.execute(text("INSERT INTO resources (kind, name) VALUES (:k, :n) RETURNING id"), {"k": kind, "n": name})
             ).scalar_one()
         )
+
+
+def token_for(user_id: int, role: str = "member", name: str = "Test", secret: str = "test-secret") -> str:
+    from app.security import encode_token
+
+    return encode_token({"sub": str(user_id), "role": role, "name": name}, secret, 3600)
+
+
+def auth(user_id: int, role: str = "member") -> dict[str, str]:
+    return {"Authorization": f"Bearer {token_for(user_id, role)}"}
+
+
+ADMIN = auth(999_001, "admin")
+
+
+async def make_space(engine: AsyncEngine, **cols) -> int:
+    """A catalog space with booking rules (make_resource creates a rule-free one)."""
+    base = {"kind": "room", "name": "Room", "open_minute": None, "close_minute": None, "max_minutes": None, "slot_minutes": 30}
+    base.update(cols)
+    keys = ", ".join(base)
+    vals = ", ".join(f":{k}" for k in base)
+    async with engine.begin() as conn:
+        return int((await conn.execute(text(f"INSERT INTO resources ({keys}) VALUES ({vals}) RETURNING id"), base)).scalar_one())

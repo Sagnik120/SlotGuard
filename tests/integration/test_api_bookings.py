@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.conftest import make_resource
+from tests.conftest import ADMIN, auth, make_resource
 
 pytestmark = pytest.mark.integration
 
@@ -79,7 +79,7 @@ async def test_every_strategy_books_and_detects_sequential_conflict(client, engi
     "headers,body,code",
     [
         ({"X-User-Id": "1"}, {"resource_id": 1, "start": S, "end": E}, "VALIDATION_FAILED"),  # no Idempotency-Key
-        ({"Idempotency-Key": "x"}, {"resource_id": 1, "start": S, "end": E}, "VALIDATION_FAILED"),  # no user
+        ({"Idempotency-Key": "x"}, {"resource_id": 1, "start": S, "end": E}, "UNAUTHORIZED"),  # no user
         (hdr(), {"resource_id": 1, "start": E, "end": S}, "VALIDATION_FAILED"),  # inverted range
         (hdr(), {"resource_id": 1, "start": "2030-03-01T10:00:00", "end": E}, "VALIDATION_FAILED"),  # naive datetime
         (hdr(strategy="yolo"), {"resource_id": 1, "start": S, "end": E}, "VALIDATION_FAILED"),
@@ -88,7 +88,7 @@ async def test_every_strategy_books_and_detects_sequential_conflict(client, engi
 async def test_validation_errors_use_envelope(client, engine, headers, body, code):
     await make_resource(engine)
     r = await client.post("/api/v1/bookings", json=body, headers=headers)
-    assert r.status_code == 422, r.text
+    assert r.status_code == (401 if code == "UNAUTHORIZED" else 422), r.text
     assert r.json()["error"]["code"] == code
 
 
@@ -135,12 +135,16 @@ async def test_my_bookings_keyset_pagination(client, engine):
 
 
 async def test_resources_crud_and_pagination(client):
-    ids = [(await client.post("/api/v1/resources", json={"kind": "exam_seat", "name": f"S{i}"})).json()["id"] for i in range(3)]
+    assert (await client.post("/api/v1/resources", json={"kind": "exam_seat", "name": "x"})).status_code == 401
+    assert (await client.post("/api/v1/resources", json={"kind": "exam_seat", "name": "x"}, headers=auth(5))).status_code == 403
+    ids = [
+        (await client.post("/api/v1/resources", json={"kind": "exam_seat", "name": f"S{i}"}, headers=ADMIN)).json()["id"] for i in range(3)
+    ]
     p1 = (await client.get("/api/v1/resources?limit=2&kind=exam_seat")).json()
     p2 = (await client.get(f"/api/v1/resources?limit=2&kind=exam_seat&cursor={p1['next_cursor']}")).json()
     assert [r["id"] for r in p1["items"] + p2["items"]] == ids and p2["next_cursor"] is None
     assert (await client.get(f"/api/v1/resources/{ids[0]}")).json()["name"] == "S0"
-    bad = await client.post("/api/v1/resources", json={"kind": "spaceship", "name": "x"})
+    bad = await client.post("/api/v1/resources", json={"kind": "spaceship", "name": "x"}, headers=ADMIN)
     assert bad.status_code == 422
 
 

@@ -9,13 +9,13 @@ from app.db.sql import audit_double_bookings
 from app.domain import BookingRequest, TimeRange
 from app.services.booking import BookingService
 from app.strategies.temporal import TemporalPKStrategy
-from tests.conftest import make_resource
+from tests.conftest import ADMIN, make_resource
 
 pytestmark = pytest.mark.integration
 
 
 async def test_counter_pool_never_oversells(client, engine):
-    pool = (await client.post("/api/v1/pools", json={"name": "Hall A", "capacity": 5})).json()
+    pool = (await client.post("/api/v1/pools", json={"name": "Hall A", "capacity": 5}, headers=ADMIN)).json()
     results = await asyncio.gather(
         *[client.post(f"/api/v1/pools/{pool['id']}/claims", headers={"X-User-Id": str(u)}) for u in range(1, 31)]
     )
@@ -27,7 +27,7 @@ async def test_counter_pool_never_oversells(client, engine):
 
 
 async def test_counter_claim_is_idempotent_and_404(client):
-    pool = (await client.post("/api/v1/pools", json={"name": "Lab", "capacity": 3})).json()
+    pool = (await client.post("/api/v1/pools", json={"name": "Lab", "capacity": 3}, headers=ADMIN)).json()
     a = await client.post(f"/api/v1/pools/{pool['id']}/claims", headers={"X-User-Id": "1"})
     b = await client.post(f"/api/v1/pools/{pool['id']}/claims", headers={"X-User-Id": "1"})
     assert a.json()["booked"] == b.json()["booked"] == 1 and b.json()["replayed"] is True
