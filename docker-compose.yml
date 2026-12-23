@@ -6,6 +6,9 @@ x-app-env: &app-env
   SLOTGUARD_REDIS_URL: redis://redis:6379/0
   SLOTGUARD_ADMISSION_SECRET: ${SLOTGUARD_ADMISSION_SECRET:-dev-only-secret}
   SLOTGUARD_LOG_LEVEL: INFO
+  SLOTGUARD_JWT_SECRET: ${SLOTGUARD_JWT_SECRET:-dev-only-jwt-secret}
+  # k6 virtual users identify with X-User-Id; never enable this on a public deployment.
+  SLOTGUARD_ALLOW_USER_HEADER: ${SLOTGUARD_ALLOW_USER_HEADER:-true}
 
 services:
   postgres:
@@ -49,6 +52,7 @@ services:
     build: .
     command: ["python", "-m", "app.workers.runner"]
     environment: *app-env
+    healthcheck: { disable: true }   # the image HEALTHCHECK probes HTTP /healthz; the worker serves no HTTP
     depends_on:
       api: { condition: service_healthy }
 

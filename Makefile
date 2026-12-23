@@ -3,7 +3,7 @@ PY ?= .venv/bin/python
 STRATEGY ?= constraint
 export SLOTGUARD_DATABASE_URL ?= postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard
 
-.PHONY: help venv up down migrate run worker test test-unit test-int test-conc test-prop cov lint fmt seed bench bench-spike bench-matrix explain k6-spike k6-matrix audit
+.PHONY: help venv up down migrate run worker test test-unit test-int test-conc test-prop cov lint fmt seed bench bench-spike bench-matrix explain k6-spike k6-matrix audit web web-dev web-test demo-reset
 
 help:          ## show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -22,6 +22,18 @@ migrate:       ## alembic upgrade head
 
 run:           ## API with autoreload on :8000
 	$(PY) -m uvicorn app.main:app --reload --port 8000
+
+web:           ## build the React frontend into app/static/dist
+	cd web && npm ci && npm run build
+
+web-dev:       ## Vite dev server on :5173 (proxies /api to :8000)
+	cd web && npm run dev
+
+web-test:      ## frontend typecheck + unit tests
+	cd web && npx tsc --noEmit && npm test
+
+demo-reset:    ## regenerate demo bookings around today
+	$(PY) -m app.demo --reset
 
 worker:        ## background workers (sweeper, outbox relay, consumer, lock sampler)
 	$(PY) -m app.workers.runner
