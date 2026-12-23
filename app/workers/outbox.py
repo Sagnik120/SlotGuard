@@ -136,7 +136,10 @@ async def consume_stream_once(redis: RedisGateway, consumer: NotificationConsume
         await r.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
     except Exception:  # noqa: BLE001 - BUSYGROUP: already exists
         pass
-    resp = await r.xreadgroup(GROUP, name, {STREAM: ">"}, count=count, block=1000)
+    # BLOCK must finish inside the socket timeout, or every idle poll surfaces as a TimeoutError
+    # (the API process shares its 250 ms gateway with the in-process workers).
+    block_ms = max(10, min(1000, int(getattr(redis, "socket_timeout", 2.0) * 1000 * 0.6)))
+    resp = await r.xreadgroup(GROUP, name, {STREAM: ">"}, count=count, block=block_ms)
     handled = 0
     for _stream, messages in resp or []:
         for msg_id, fields in messages:
