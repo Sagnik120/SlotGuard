@@ -1,0 +1,91 @@
+{
+  "workload": "spike",
+  "env": {
+    "when": "2026-12-23T10:23:41+00:00",
+    "host": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu_count": 10,
+    "python": "3.12.16",
+    "db": "localhost:5544/slotguard",
+    "pool_size": 20,
+    "server_version": "18.7 (Homebrew)"
+  },
+  "clients": 1000,
+  "slots": 50,
+  "naive_window_ms": 1,
+  "cells": {
+    "naive": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.118,
+      "rps": 8497.9,
+      "goodput_rps": 424.9,
+      "p50_ms": 66.0,
+      "p95_ms": 97.7,
+      "p99_ms": 100.8,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.122,
+          "rps": 8177.4,
+          "goodput_rps": 408.9,
+          "p50_ms": 66.55,
+          "p95_ms": 107.23,
+          "p99_ms": 110.29
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.108,
+          "rps": 9253.5,
+          "goodput_rps": 462.7,
+          "p50_ms": 55.86,
+          "p95_ms": 96.17,
+          "p99_ms": 99.31
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.118,
+          "rps": 8497.9,
+          "goodput_rps": 424.9,
+          "p50_ms": 66.0,
+          "p95_ms": 97.7,
+          "p99_ms": 100.8
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,534 @@
+{
+  "workload": "spike",
+  "env": {
+    "when": "2026-12-23T10:23:02+00:00",
+    "host": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu_count": 10,
+    "python": "3.12.16",
+    "db": "localhost:5544/slotguard",
+    "pool_size": 20,
+    "server_version": "18.7 (Homebrew)"
+  },
+  "clients": 1000,
+  "slots": 50,
+  "cells": {
+    "naive": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.107,
+      "rps": 9352.5,
+      "goodput_rps": 467.6,
+      "p50_ms": 59.53,
+      "p95_ms": 88.1,
+      "p99_ms": 90.95,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.119,
+          "rps": 8371.6,
+          "goodput_rps": 418.6,
+          "p50_ms": 64.68,
+          "p95_ms": 104.59,
+          "p99_ms": 107.61
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.106,
+          "rps": 9398.1,
+          "goodput_rps": 469.9,
+          "p50_ms": 52.31,
+          "p95_ms": 88.1,
+          "p99_ms": 90.95
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.107,
+          "rps": 9352.5,
+          "goodput_rps": 467.6,
+          "p50_ms": 59.53,
+          "p95_ms": 87.53,
+          "p99_ms": 90.31
+        }
+      ]
+    },
+    "pessimistic": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.125,
+      "rps": 7983.2,
+      "goodput_rps": 399.2,
+      "p50_ms": 65.93,
+      "p95_ms": 112.77,
+      "p99_ms": 116.62,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.125,
+          "rps": 7983.2,
+          "goodput_rps": 399.2,
+          "p50_ms": 65.93,
+          "p95_ms": 113.12,
+          "p99_ms": 117.12
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.132,
+          "rps": 7563.5,
+          "goodput_rps": 378.2,
+          "p50_ms": 66.08,
+          "p95_ms": 112.7,
+          "p99_ms": 116.53
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.125,
+          "rps": 8013.1,
+          "goodput_rps": 400.7,
+          "p50_ms": 65.29,
+          "p95_ms": 112.77,
+          "p99_ms": 116.62
+        }
+      ]
+    },
+    "pessimistic_advisory": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.139,
+      "rps": 7175.5,
+      "goodput_rps": 358.8,
+      "p50_ms": 70.96,
+      "p95_ms": 120.22,
+      "p99_ms": 124.31,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.139,
+          "rps": 7175.5,
+          "goodput_rps": 358.8,
+          "p50_ms": 70.96,
+          "p95_ms": 120.22,
+          "p99_ms": 124.31
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.142,
+          "rps": 7022.2,
+          "goodput_rps": 351.1,
+          "p50_ms": 79.3,
+          "p95_ms": 121.59,
+          "p99_ms": 125.52
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.129,
+          "rps": 7735.5,
+          "goodput_rps": 386.8,
+          "p50_ms": 67.92,
+          "p95_ms": 116.93,
+          "p99_ms": 121.02
+        }
+      ]
+    },
+    "optimistic": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.151,
+      "rps": 6640.0,
+      "goodput_rps": 332.0,
+      "p50_ms": 75.92,
+      "p95_ms": 130.81,
+      "p99_ms": 135.29,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.152,
+          "rps": 6578.9,
+          "goodput_rps": 328.9,
+          "p50_ms": 76.81,
+          "p95_ms": 131.45,
+          "p99_ms": 135.68
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.144,
+          "rps": 6950.3,
+          "goodput_rps": 347.5,
+          "p50_ms": 75.92,
+          "p95_ms": 130.81,
+          "p99_ms": 135.29
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.151,
+          "rps": 6640.0,
+          "goodput_rps": 332.0,
+          "p50_ms": 75.39,
+          "p95_ms": 130.49,
+          "p99_ms": 135.05
+        }
+      ]
+    },
+    "constraint": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.239,
+      "rps": 4189.7,
+      "goodput_rps": 209.5,
+      "p50_ms": 125.7,
+      "p95_ms": 213.64,
+      "p99_ms": 222.48,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.24,
+          "rps": 4162.7,
+          "goodput_rps": 208.1,
+          "p50_ms": 125.7,
+          "p95_ms": 213.64,
+          "p99_ms": 222.48
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.239,
+          "rps": 4189.7,
+          "goodput_rps": 209.5,
+          "p50_ms": 127.24,
+          "p95_ms": 221.87,
+          "p99_ms": 229.59
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.228,
+          "rps": 4383.6,
+          "goodput_rps": 219.2,
+          "p50_ms": 122.45,
+          "p95_ms": 201.36,
+          "p99_ms": 209.78
+        }
+      ]
+    },
+    "serializable": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 111,
+      "double_bookings": 0,
+      "wall_s": 0.152,
+      "rps": 6585.8,
+      "goodput_rps": 329.3,
+      "p50_ms": 92.75,
+      "p95_ms": 145.27,
+      "p99_ms": 147.9,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 111,
+          "double_bookings": 0,
+          "wall_s": 0.158,
+          "rps": 6327.3,
+          "goodput_rps": 316.4,
+          "p50_ms": 92.75,
+          "p95_ms": 147.02,
+          "p99_ms": 151.01
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 108,
+          "double_bookings": 0,
+          "wall_s": 0.147,
+          "rps": 6819.0,
+          "goodput_rps": 341.0,
+          "p50_ms": 88.79,
+          "p95_ms": 140.32,
+          "p99_ms": 143.19
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 126,
+          "double_bookings": 0,
+          "wall_s": 0.152,
+          "rps": 6585.8,
+          "goodput_rps": 329.3,
+          "p50_ms": 93.91,
+          "p95_ms": 145.27,
+          "p99_ms": 147.9
+        }
+      ]
+    },
+    "temporal_pk": {
+      "requests": 1000,
+      "created": 50,
+      "conflicts": 950,
+      "errors": 0,
+      "outcomes": {
+        "created": 50,
+        "conflict": 950
+      },
+      "retries": 0,
+      "double_bookings": 0,
+      "wall_s": 0.232,
+      "rps": 4303.0,
+      "goodput_rps": 215.2,
+      "p50_ms": 121.03,
+      "p95_ms": 215.56,
+      "p99_ms": 223.29,
+      "runs": [
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.243,
+          "rps": 4108.3,
+          "goodput_rps": 205.4,
+          "p50_ms": 117.31,
+          "p95_ms": 217.85,
+          "p99_ms": 225.7
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.232,
+          "rps": 4303.0,
+          "goodput_rps": 215.2,
+          "p50_ms": 121.67,
+          "p95_ms": 215.56,
+          "p99_ms": 223.29
+        },
+        {
+          "requests": 1000,
+          "created": 50,
+          "conflicts": 950,
+          "errors": 0,
+          "outcomes": {
+            "created": 50,
+            "conflict": 950
+          },
+          "retries": 0,
+          "double_bookings": 0,
+          "wall_s": 0.23,
+          "rps": 4346.6,
+          "goodput_rps": 217.3,
+          "p50_ms": 121.03,
+          "p95_ms": 203.88,
+          "p99_ms": 211.16
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "workload": "bug_surface",
+  "env": {
+    "when": "2026-12-23T10:23:38+00:00",
+    "host": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu_count": 10,
+    "python": "3.12.16",
+    "db": "localhost:5544/slotguard",
+    "pool_size": 20
+  },
+  "clients": 1000,
+  "rows": [
+    {
+      "rtt_ms": 0,
+      "slots": 1,
+      "created": 20,
+      "double_bookings": 190
+    },
+    {
+      "rtt_ms": 0,
+      "slots": 5,
+      "created": 20,
+      "double_bookings": 30
+    },
+    {
+      "rtt_ms": 0,
+      "slots": 50,
+      "created": 50,
+      "double_bookings": 0
+    },
+    {
+      "rtt_ms": 1,
+      "slots": 1,
+      "created": 20,
+      "double_bookings": 190
+    },
+    {
+      "rtt_ms": 1,
+      "slots": 5,
+      "created": 20,
+      "double_bookings": 30
+    },
+    {
+      "rtt_ms": 1,
+      "slots": 50,
+      "created": 50,
+      "double_bookings": 0
+    },
+    {
+      "rtt_ms": 5,
+      "slots": 1,
+      "created": 20,
+      "double_bookings": 190
+    },
+    {
+      "rtt_ms": 5,
+      "slots": 5,
+      "created": 20,
+      "double_bookings": 30
+    },
+    {
+      "rtt_ms": 5,
+      "slots": 50,
+      "created": 60,
+      "double_bookings": 10
+    }
+  ]
+}
