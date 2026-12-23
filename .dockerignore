@@ -8,7 +8,13 @@
 .coverage
 htmlcov
 tests
-bench/results
 docs
 *.md
 .env
+**/node_modules
+app/static/dist
+web/dist
+.hypothesis
+.venv*
+*.egg-info
+.mypy_cache

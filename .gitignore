@@ -10,3 +10,27 @@ htmlcov/
 .hypothesis/
 bench/results/k6_*.json
 .DS_Store
+*.egg-info/
+.venv*/
+venv/
+.mypy_cache/
+.idea/
+.vscode/
+
+# frontend (Vite/React): installed packages and build output are never committed
+node_modules/
+**/node_modules/
+dist/
+app/static/dist/
+*.tsbuildinfo
+.vite/
+web/coverage/
+npm-debug.log*
+.eslintcache
+
+# local/OS/tool junk
+*.log
+*.swp
+.env.*
+!.env.example
+.ipynb_checkpoints/
