@@ -171,6 +171,16 @@ async def enqueue_outbox(conn: AsyncConnection, topic: str, booking: Booking) ->
     )
 
 
+# Holds past their expiry that the sweeper has not reached yet still occupy the slot.
+# Expire the overlapping ones lazily, in the same transaction as the booking, so a stale
+# hold never blocks a real booking (the sweeper then only does background housekeeping).
+LAZY_EXPIRE = text(
+    "UPDATE bookings SET status = 'expired', updated_at = now() "
+    "WHERE resource_id = :r AND during && tstzrange(:s, :e, '[)') "
+    "AND status = 'held' AND expires_at <= now()"
+)
+
+
 AUDIT_SQL = """
 SELECT count(*) FROM {t} a JOIN {t} b
   ON a.resource_id = b.resource_id AND a.id < b.id
@@ -179,7 +189,7 @@ SELECT count(*) FROM {t} a JOIN {t} b
 """
 
 
-async def audit_double_bookings(conn: AsyncConnection, table: str, resource_ids: list[int] | None = None) -> int:
+async def audit_double_bookings(conn: AsyncConnection, table: str, resource_ids: list[int] | None = None, public_only: bool = False) -> int:
     """The headline metric: number of overlapping live booking pairs. Must be 0."""
     t = _check(table)
     sql = AUDIT_SQL.format(t=t)
@@ -187,4 +197,6 @@ async def audit_double_bookings(conn: AsyncConnection, table: str, resource_ids:
     if resource_ids is not None:
         sql += " AND a.resource_id = ANY(:ids)"
         params["ids"] = resource_ids
+    if public_only:
+        sql += " AND a.resource_id IN (SELECT id FROM resources WHERE NOT internal)"
     return int((await conn.execute(text(sql), params)).scalar_one())
