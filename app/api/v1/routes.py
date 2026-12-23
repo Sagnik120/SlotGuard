@@ -10,7 +10,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response
 from sqlalchemy import text
 
-from app.api.deps import Admitted, Ctx, IdemKey, Strategy, User
+from app import metrics
+from app.api.deps import Admin, Admitted, Ctx, IdemKey, MaybeMe, Strategy, User
 from app.api.v1.schemas import (
     AvailabilityOut,
     BatchIn,
@@ -30,7 +31,8 @@ from app.api.v1.schemas import (
     TicketOut,
 )
 from app.domain import BookingRequest, Outcome, TimeRange
-from app.errors import AppError, NotFound, SlotTaken, ValidationFailed
+from app.errors import AppError, NotFound, SlotTaken, TooBusy, ValidationFailed
+from app.services.admin import record_conflict
 from app.services.lab import run_race
 from app.strategies.registry import pick
 
@@ -45,11 +47,15 @@ CONFLICT_DOC = {
 
 # ----------------------------------------------------------------------------- resources
 @router.post("/resources", response_model=ResourceOut, status_code=201, tags=["resources"])
-async def create_resource(body: ResourceIn, c: Ctx) -> ResourceOut:
+async def create_resource(body: ResourceIn, c: Ctx, _admin: Admin) -> ResourceOut:
+    """Raw engine resource (benchmarks, k6, scripts): internal, so it never shows in the member catalog.
+    Bookable spaces with hours and policy are created through POST /admin/spaces."""
     async with c.engine.begin() as conn:
         row = (
             await conn.execute(
-                text("INSERT INTO resources (kind, name, capacity) VALUES (:k, :n, :c) RETURNING id, kind, name, capacity, version"),
+                text(
+                    "INSERT INTO resources (kind, name, capacity, internal) VALUES (:k, :n, :c, true) RETURNING id, kind, name, capacity, version"
+                ),
                 {"k": body.kind, "n": body.name, "c": body.capacity},
             )
         ).one()
@@ -107,19 +113,28 @@ async def availability(
 @router.post("/bookings", response_model=BookingOut, status_code=201, tags=["bookings"], responses=CONFLICT_DOC, dependencies=[Admitted])
 async def create_booking(body: BookingIn, c: Ctx, user: User, idem_key: IdemKey, strategy: Strategy, response: Response) -> BookingOut:
     req = BookingRequest(user, body.resource_id, TimeRange(body.start, body.end), idem_key)
-    await _ensure_resource(c, body.resource_id)
+    await c.catalog.check_bookable(body.resource_id, req.during)
     result = await c.bookings.book(strategy, req)
     response.headers["X-Strategy"] = strategy.name
+    response.headers["X-Booking-Table"] = strategy.table
     if result.outcome is Outcome.CONFLICT:
+        await _conflict(c, body.resource_id, "bookings")
         raise SlotTaken(
-            "the requested range overlaps an existing booking",
-            details={"strategy": strategy.name, "reason": result.detail, "retries": result.retries},
+            "that time was just taken by someone else",
+            details={
+                "strategy": strategy.name,
+                "reason": result.detail,
+                "retries": result.retries,
+                "caught_by": result.extra.get("caught_by", "application"),
+            },
         )
     if result.outcome is Outcome.ERROR or result.booking is None:
         raise AppError("booking failed", details={"reason": result.detail})
     if result.outcome is Outcome.REPLAYED:
         response.status_code = 200
         response.headers["Idempotent-Replayed"] = "true"
+    elif strategy.table == "bookings":
+        await c.bookings.set_title(result.booking.id, body.title)
     return BookingOut.of(result.booking, strategy=strategy.name, retries=result.retries)
 
 
@@ -127,8 +142,18 @@ async def create_booking(body: BookingIn, c: Ctx, user: User, idem_key: IdemKey,
     "/bookings/batch", response_model=list[BookingOut], status_code=201, tags=["bookings"], responses=CONFLICT_DOC, dependencies=[Admitted]
 )
 async def create_batch(body: BatchIn, c: Ctx, user: User, idem_key: IdemKey) -> list[BookingOut]:
+    """All-or-nothing: used by the UI for recurring (weekly) bookings and multi-space bundles."""
     items = [(i.resource_id, TimeRange(i.start, i.end)) for i in body.items]
-    return [BookingOut.of(b) for b in await c.bookings.book_many(user, items, idem_key)]
+    for rid, rng in items:
+        await c.catalog.check_bookable(rid, rng)
+    try:
+        booked = await c.bookings.book_many(user, items, idem_key)
+    except SlotTaken:
+        await _conflict(c, items[0][0], "batch")
+        raise
+    for b in booked:
+        await c.bookings.set_title(b.id, body.title)
+    return [BookingOut.of(b) for b in booked]
 
 
 @router.get("/bookings/{booking_id}", response_model=BookingOut, tags=["bookings"])
@@ -164,13 +189,18 @@ async def my_bookings(c: Ctx, user: User, limit: Annotated[int, Query(ge=1, le=1
 # --------------------------------------------------------------------------------- holds
 @router.post("/holds", response_model=BookingOut, status_code=201, tags=["holds"], responses=CONFLICT_DOC, dependencies=[Admitted])
 async def create_hold(body: BookingIn, c: Ctx, user: User, idem_key: IdemKey, response: Response) -> BookingOut:
-    await _ensure_resource(c, body.resource_id)
-    result = await c.holds.create(BookingRequest(user, body.resource_id, TimeRange(body.start, body.end), idem_key))
+    rng = TimeRange(body.start, body.end)
+    await c.catalog.check_bookable(body.resource_id, rng)
+    ttl = (await c.runtime.get())["hold_ttl_s"]
+    result = await c.holds.create(BookingRequest(user, body.resource_id, rng, idem_key), ttl_s=ttl)
     if result.outcome is Outcome.CONFLICT or result.booking is None:
-        raise SlotTaken("the requested range is held or booked by someone else")
+        await _conflict(c, body.resource_id, "holds")
+        raise SlotTaken("that time is held or booked by someone else")
     if result.outcome is Outcome.REPLAYED:
         response.status_code = 200
         response.headers["Idempotent-Replayed"] = "true"
+    else:
+        await c.bookings.set_title(result.booking.id, body.title)
     return BookingOut.of(result.booking)
 
 
@@ -218,7 +248,7 @@ async def queue_status(event: str, ticket: int, c: Ctx, user: User) -> TicketOut
 
 # ---------------------------------------------------------------------- capacity pools
 @router.post("/pools", response_model=PoolOut, status_code=201, tags=["pools"])
-async def create_pool(body: PoolIn, c: Ctx) -> PoolOut:
+async def create_pool(body: PoolIn, c: Ctx, _admin: Admin) -> PoolOut:
     return PoolOut(**await c.pools.create(body.name, body.capacity))
 
 
@@ -234,15 +264,26 @@ async def strategies(c: Ctx) -> list[StrategyOut]:
 
 
 @router.post("/lab/race", response_model=RaceOut, tags=["lab"])
-async def race(body: RaceIn, c: Ctx) -> RaceOut:
-    """Live demo: N simultaneous bookings of ONE slot, then the SQL audit. Naive > 0; everything else 0."""
+async def race(body: RaceIn, c: Ctx, me: MaybeMe) -> RaceOut:
+    """Live demo: N simultaneous bookings of ONE slot, then the SQL audit.
+
+    arena=lab: naive double-books, every correct strategy does not.
+    arena=production: the same strategies on the guarded table: even naive cannot double-book,
+    because the exclusion constraint catches what the application let through (`caught_by_db`).
+    """
     if not c.settings.lab_enabled:
         raise NotFound("lab disabled")
-    report = await run_race(c.engine, pick(c.strategies, body.strategy), body.contenders, race_window_ms=body.race_window_ms)
+    if not (me and me.is_admin):  # anonymous visitors share a small budget: the race writes real rows
+        decision = await c.lab_limiter.take()
+        if not decision.allowed:
+            raise TooBusy(
+                "the public race demo is busy, try again in a few seconds", retry_after_s=max(1, round(decision.retry_after_s + 0.5))
+            )
+    registry = c.production if body.arena == "production" else c.strategies
+    report = await run_race(c.engine, pick(registry, body.strategy), body.contenders, race_window_ms=body.race_window_ms)
     return RaceOut(**asdict(report), correct=report.correct)
 
 
-async def _ensure_resource(c: Ctx, resource_id: int) -> None:
-    async with c.engine.connect() as conn:
-        if (await conn.execute(text("SELECT 1 FROM resources WHERE id = :r"), {"r": resource_id})).first() is None:
-            raise NotFound(f"resource {resource_id} not found")
+async def _conflict(c: Ctx, resource_id: int, surface: str) -> None:
+    metrics.CONFLICTS_PREVENTED.labels(surface).inc()
+    await record_conflict(c.redis, resource_id)
