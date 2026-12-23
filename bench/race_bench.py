@@ -58,7 +58,10 @@ def pct(values: list[float], p: float) -> float:
 async def make_resources(engine: AsyncEngine, n: int) -> list[int]:
     async with engine.begin() as conn:
         rows = await conn.execute(
-            text("INSERT INTO resources (kind, name) SELECT 'gpu', 'bench-' || g FROM generate_series(1, :n) g RETURNING id"), {"n": n}
+            text(
+                "INSERT INTO resources (kind, name, internal) SELECT 'gpu', 'bench-' || g, true FROM generate_series(1, :n) g RETURNING id"
+            ),
+            {"n": n},
         )
         return [r[0] for r in rows]
 

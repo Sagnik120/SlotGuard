@@ -65,7 +65,7 @@ async def main() -> None:
             (
                 await conn.execute(
                     text(
-                        "INSERT INTO resources (kind, name) SELECT (ARRAY['gpu','exam_seat','lab_bench'])[1 + g % 3], 'seed-' || g "
+                        "INSERT INTO resources (kind, name, internal) SELECT (ARRAY['gpu','exam_seat','lab_bench'])[1 + g % 3], 'seed-' || g, true "
                         "FROM generate_series(1, :n) g RETURNING id"
                     ),
                     {"n": args.resources},

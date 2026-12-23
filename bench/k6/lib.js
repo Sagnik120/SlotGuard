@@ -4,11 +4,20 @@ import http from 'k6/http';
 export const BASE = __ENV.BASE_URL || 'http://localhost:8000';
 export const STRATEGY = __ENV.STRATEGY || 'constraint';
 
+// POST /resources is admin-only: k6 signs in as the demo admin once (setup()).
+// The API must run with SLOTGUARD_ALLOW_USER_HEADER=true so virtual users can pass X-User-Id.
+export function adminToken() {
+  const r = http.post(`${BASE}/api/v1/auth/demo`, JSON.stringify({ role: 'admin' }),
+    { headers: { 'Content-Type': 'application/json' } });
+  return r.json('token');
+}
+
 export function createResources(n, kind = 'gpu') {
+  const token = adminToken();
   const ids = [];
   for (let i = 0; i < n; i++) {
     const r = http.post(`${BASE}/api/v1/resources`, JSON.stringify({ kind, name: `k6-${Date.now()}-${i}` }),
-      { headers: { 'Content-Type': 'application/json' } });
+      { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } });
     ids.push(r.json('id'));
   }
   return ids;
