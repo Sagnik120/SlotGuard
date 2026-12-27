@@ -17,7 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.engine import pool_stats
-from app.db.sql import GUARDED, LAB, TABLES, TEMPORAL, audit_double_bookings
+from app.db.sql import AUDIT_SCOPE_LABEL, AUDIT_SCOPES, GUARDED, LAB, TABLES, TEMPORAL, audit_double_bookings
 from app.errors import ValidationFailed
 from app.services.redis_client import RedisGateway
 
@@ -49,12 +49,12 @@ class AdminService:
         self.tz = ZoneInfo(tz_name)
 
     # ------------------------------------------------------------------------- overview
-    async def _audit(self, table: str, public_only: bool = False) -> int | None:
+    async def _audit(self, table: str, scope: str = "recent") -> int | None:
         try:
             async with self.engine.connect() as conn:
                 if table == TEMPORAL and not (await conn.execute(text("SELECT to_regclass('public.bookings_temporal')"))).scalar():
                     return None
-                return await audit_double_bookings(conn, table, public_only=public_only)
+                return await audit_double_bookings(conn, table, scope=AUDIT_SCOPES[scope])
         except Exception:  # noqa: BLE001 - a slow audit (huge lab table) must not break the page
             log.warning("audit of %s failed or timed out", table)
             return None
@@ -250,6 +250,7 @@ class AdminService:
                         FROM {t} a JOIN {t} b
                           ON a.resource_id = b.resource_id AND a.id < b.id AND a.during && b.during AND {live_a} AND {live_b}
                         JOIN resources r ON r.id = a.resource_id
+                        WHERE a.resource_id IN ({AUDIT_SCOPES["recent"]})
                         ORDER BY a.resource_id, a.id, b.id
                         LIMIT :l
                         """
@@ -262,6 +263,7 @@ class AdminService:
             "table": t,
             "total_pairs": total,
             "resources_affected": len({r.resource_id for r in rows}),
+            "scope": AUDIT_SCOPE_LABEL,
             "pairs": [dict(r._mapping) for r in rows],
         }
 
@@ -285,7 +287,8 @@ class AdminService:
                             WHERE status IN {LIVE} AND resource_id IN (
                               SELECT a.resource_id FROM {t} a JOIN {t} b
                                 ON a.resource_id = b.resource_id AND a.id < b.id AND a.during && b.during
-                               AND a.status IN {LIVE} AND b.status IN {LIVE})
+                               AND a.status IN {LIVE} AND b.status IN {LIVE}
+                             WHERE a.resource_id IN ({AUDIT_SCOPES["recent"]}))
                             ORDER BY resource_id, created_at, id
                             FOR UPDATE
                             """
@@ -322,7 +325,7 @@ class AdminService:
                     "d": json.dumps({"policy": "manual" if cancel_ids else "first_come_first_served", "cancelled": done}),
                 },
             )
-        return {"table": t, "cancelled": list(done), "remaining_pairs": await self._audit(t)}
+        return {"table": t, "cancelled": list(done), "remaining_pairs": await self._audit(t), "scope": AUDIT_SCOPE_LABEL}
 
     async def hotspots(self, limit: int = 10) -> list[dict[str, Any]]:
         raw = await self.redis.safe(lambda r: r.zrevrange(HOTSPOTS_KEY, 0, limit - 1, withscores=True)) or []

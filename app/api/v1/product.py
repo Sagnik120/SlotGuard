@@ -239,7 +239,7 @@ async def public_stats(c: Ctx) -> dict[str, Any]:
                 )
             )
         ).one()
-    doubles = await c.admin._audit(GUARDED, public_only=True)
+    doubles = await c.admin._audit(GUARDED, scope="public")
     conflicts = await c.redis.safe(lambda r: r.get(CONFLICTS_KEY))
     out = dict(row._mapping) | {"double_bookings": doubles, "conflicts_prevented": int(conflicts or 0)}
     await c.redis.safe(lambda r: r.set("stats:public:v1", json.dumps(out), ex=30))

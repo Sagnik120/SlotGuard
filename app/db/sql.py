@@ -189,7 +189,19 @@ SELECT count(*) FROM {t} a JOIN {t} b
 """
 
 
-async def audit_double_bookings(conn: AsyncConnection, table: str, resource_ids: list[int] | None = None, public_only: bool = False) -> int:
+# Interactive audits (admin console, landing page) must answer in milliseconds even after
+# `make seed` has put 5M benchmark rows in the tables: the self-join costs one index probe per
+# row. They therefore check member spaces plus the most recent race/benchmark resources. The
+# full-table audit is bench/audit.sql (and `make audit`).
+RECENT_RESOURCES = 200
+AUDIT_SCOPES = {
+    "public": "SELECT id FROM resources WHERE NOT internal",
+    "recent": f"SELECT id FROM resources WHERE NOT internal UNION (SELECT id FROM resources ORDER BY id DESC LIMIT {RECENT_RESOURCES})",
+}
+AUDIT_SCOPE_LABEL = f"member spaces + the {RECENT_RESOURCES} most recent race/benchmark resources"
+
+
+async def audit_double_bookings(conn: AsyncConnection, table: str, resource_ids: list[int] | None = None, scope: str | None = None) -> int:
     """The headline metric: number of overlapping live booking pairs. Must be 0."""
     t = _check(table)
     sql = AUDIT_SQL.format(t=t)
@@ -197,6 +209,6 @@ async def audit_double_bookings(conn: AsyncConnection, table: str, resource_ids:
     if resource_ids is not None:
         sql += " AND a.resource_id = ANY(:ids)"
         params["ids"] = resource_ids
-    if public_only:
-        sql += " AND a.resource_id IN (SELECT id FROM resources WHERE NOT internal)"
+    if scope:  # a trusted, constant subquery from AUDIT_SCOPES (never user input)
+        sql += f" AND a.resource_id IN ({scope})"
     return int((await conn.execute(text(sql), params)).scalar_one())
