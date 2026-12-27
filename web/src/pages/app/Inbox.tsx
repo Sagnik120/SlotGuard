@@ -20,19 +20,18 @@ export default function Inbox() {
     <Content>
       <PageHead
         title="Notifications"
-        sub="Every change to your bookings, with its delivery trail. Events are written in the same transaction as the booking, relayed at least once, and deduplicated so each is delivered once."
+        sub="Updates about your bookings."
       />
       {items.error && <ErrorState error={items.error} onRetry={items.reload} />}
       {items.data && items.data.length === 0 && (
         <div className="card">
-          <Empty icon={Bell} title="No notifications yet">Book something and watch its event move through the pipeline here.</Empty>
+          <Empty icon={Bell} title="No notifications yet">When you book, move or cancel a booking, you'll see it here.</Empty>
         </div>
       )}
       <div className="card">
         {(items.data ?? []).map((e) => {
           const t = TOPIC[e.topic as keyof typeof TOPIC] ?? { icon: Bell, label: e.topic, tone: 'info' };
           const I = t.icon;
-          const consumerHandles = e.topic === 'booking.confirmed';
           return (
             <div key={e.id} className="booking-row" style={{ alignItems: 'flex-start' }}>
               <span className={`stat-icon ${t.tone}`} style={{ width: 38, height: 38 }}>
@@ -47,14 +46,10 @@ export default function Inbox() {
                   {e.space_name} · {dateShort(e.start)}, {range(e.start, e.end)}
                 </div>
                 <div className="pipe">
-                  <Step done label="Committed" at={e.created_at} />
-                  <span className={`pipe-line${e.published_at ? ' done' : ''}`} />
-                  {e.dead_at ? <Step bad label={`Dead-lettered after ${e.attempts} tries`} at={e.dead_at} /> : <Step done={!!e.published_at} label={e.published_at ? 'Published' : 'Queued'} at={e.published_at} />}
-                  {consumerHandles && (
-                    <>
-                      <span className={`pipe-line${e.delivered_at ? ' done' : ''}`} />
-                      <Step done={!!e.delivered_at} label={e.delivered_at ? 'Delivered' : 'Awaiting consumer'} at={e.delivered_at} />
-                    </>
+                  {e.dead_at ? (
+                    <Step bad label="Not sent" at={e.dead_at} />
+                  ) : (
+                    <Step done={!!(e.delivered_at || e.published_at)} label={e.delivered_at || e.published_at ? 'Sent' : 'Sending…'} at={e.delivered_at || e.published_at} />
                   )}
                 </div>
               </div>

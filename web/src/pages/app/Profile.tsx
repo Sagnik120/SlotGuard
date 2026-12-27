@@ -1,10 +1,10 @@
-import { Copy, KeyRound, LogOut, Save, ShieldCheck } from 'lucide-react';
+import { LogOut, Save } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Content } from '../../components/Shell';
 import { useToast } from '../../components/Toast';
 import { PageHead, Spinner } from '../../components/ui';
-import { api, getToken } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { dateTime, initials } from '../../lib/format';
 import { useTitle } from '../../lib/hooks';
@@ -18,8 +18,6 @@ export default function Profile() {
   const [name, setName] = useState(user?.name ?? '');
   const [busy, setBusy] = useState(false);
   if (!user) return null;
-  const token = getToken() ?? '';
-  const origin = window.location.origin;
 
   const save = async () => {
     setBusy(true);
@@ -33,16 +31,10 @@ export default function Profile() {
     }
   };
 
-  const curl = `curl -X POST ${origin}/api/v1/bookings \\
-  -H "Authorization: Bearer $TOKEN" \\
-  -H "Idempotency-Key: $(uuidgen)" \\
-  -H "Content-Type: application/json" \\
-  -d '{"resource_id": 1, "start": "2030-01-06T10:00:00+05:30", "end": "2030-01-06T11:00:00+05:30"}'`;
-
   return (
     <Content>
-      <PageHead title="Profile" sub="Your account and API access." />
-      <div className="grid g2" style={{ alignItems: 'start' }}>
+      <PageHead title="Profile" sub="Your account details." />
+      <div className="grid" style={{ maxWidth: 640 }}>
         <div className="card pad-lg stack lg">
           <div className="row">
             <div className="avatar lg">{initials(user.name)}</div>
@@ -74,24 +66,6 @@ export default function Profile() {
           </button>
         </div>
 
-        <div className="card pad-lg stack">
-          <h3 className="row"><KeyRound size={18} /> API access</h3>
-          <p className="small muted">
-            Everything this app does goes through the public REST API. Your session token is a signed HS256 JWT, valid for 12 hours.
-            See the full reference at <a href="/docs">/docs</a>.
-          </p>
-          <div className="row">
-            <input className="input mono small" readOnly value={token} aria-label="Bearer token" />
-            <button className="btn secondary" onClick={() => { navigator.clipboard.writeText(token); toast('ok', 'Token copied'); }}>
-              <Copy size={15} />
-            </button>
-          </div>
-          <div className="code-block">{curl}</div>
-          <div className="callout ok small">
-            <ShieldCheck size={18} />
-            <div>Send the request twice with the same <code>Idempotency-Key</code>: the second call returns the original booking with <code>Idempotent-Replayed: true</code>.</div>
-          </div>
-        </div>
       </div>
     </Content>
   );
