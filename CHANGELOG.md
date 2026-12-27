@@ -13,6 +13,7 @@
 - `scripts/smoke_e2e.py` / `make smoke`: 51 end-to-end checks against any running deployment.
 - Free-tier deployment (Render + Neon + Upstash) with Redis degraded mode.
 - Docs: architecture, strategy, hold-lifecycle, outbox and product-flow diagrams; ADR 0005; app screenshots; `docs/VERIFICATION.md`.
+- Member screens kept non-technical (engine details live in the admin console).
 - 178 backend tests.
 
 ## v1.0.0

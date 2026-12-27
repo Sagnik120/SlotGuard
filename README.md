@@ -126,7 +126,7 @@ Also inside: availability search with multirange algebra (`tstzmultirange(window
 
 | | |
 |---|---|
-| ![live race](docs/images/app-landing-race.png) **Live race:** 25 contenders, one slot. 20 bookings and 190 overlaps without the constraint; 1 and 0 with it | ![booking](docs/images/app-member-book.png) **Book a space:** day grid, hold for 5 minutes, or a weekly series. "Under the hood" shows the strategy, retries and idempotency key |
+| ![live race](docs/images/app-landing-race.png) **Live race:** 25 contenders, one slot. 20 bookings and 190 overlaps without the constraint; 1 and 0 with it | ![booking](docs/images/app-member-book.png) **Book a space:** a simple day grid. Book, hold for 5 minutes, or repeat weekly; a slot taken a moment earlier is refused cleanly |
 | ![strategy switch](docs/images/app-admin-strategies.png) **Strategy & switches:** any strategy can serve production, live | ![race lab](docs/images/app-admin-race-lab.png) **Race lab:** every strategy raced on the unguarded lab table |
 | ![conflict center](docs/images/app-admin-conflicts.png) **Conflict center:** find overlapping pairs and repair them in one transaction | ![performance](docs/images/app-admin-performance.png) **Performance:** live latency per strategy, backstop catches, pool and outbox |
 

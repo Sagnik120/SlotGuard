@@ -2,7 +2,7 @@
 
 This guide has two parts:
 
-- **Part 1: what you do yourself.** Work in your browser and with your own accounts, in this order: **set everything up first** (GitHub, diagrams, live demo), **then check everything** on the live link (and on your Mac too, once Docker works), then publish the release. Each step is written for a first-time user.
+- **Part 1: what you do yourself.** Work in your browser and with your own accounts, in this order: **set everything up first** (GitHub, diagrams, live demo), **then check everything** on the live link (and on your Mac too, once Docker works), then (optionally) publish a release. Each step is written for a first-time user.
 - **Part 2: what was already run for you.** Every terminal command (install, migrate, test, build, Docker, load test, screenshots), with the exact commands and the results from the last run, so you can re-run any of them.
 
 > **No payments.** Everything here uses free plans: Docker Desktop (personal use), GitHub (public repo + Actions), and for the live demo Neon, Upstash and Render. None of them can bill you unless you add a card and upgrade. **If any website asks for a credit card, stop and skip that step.** The app itself never calls a paid or third-party API.
@@ -14,8 +14,8 @@ This guide has two parts:
 | 1 | 1.3 Diagrams | — | ✅ done (8 diagrams in README and DESIGN.md) |
 | 1 | 1.4 Make the GitHub page look finished | 5 min | yes |
 | 1 | 1.5 Free live demo (Neon + Upstash + Render) | 40 min | yes (you chose to) |
-| 1 | 1.6 Check everything with WHAT_TO_CHECK.md (on the live link) | 40 min | yes |
-| 1 | 1.7 Publish a release | 5 min | yes, last |
+| 1 | 1.6 Check everything with WHAT_TO_CHECK.md (live link, or localhost without Docker) | 40 min | yes |
+| 1 | 1.7 Publish a release | 5 min | optional |
 | 2 | 2.1–2.9 Commands that were run, with results | already done | re-run any time |
 
 ---
@@ -205,14 +205,23 @@ This is a **showcase demo** that someone opens once in a while, not a service pe
 **Good to know:**
 - After 15 minutes without visitors the service sleeps, and the next visit takes 30–60 seconds to wake it. Open the link a minute before you share it.
 - **Never run k6 or other load tests against the free services.** The numbers mean nothing, and a load test burns the free allowance.
+- **Do not put the Neon or Upstash URLs in your local `.env` file.** They belong only in Render's Environment tab. Your local `.env` points at the Postgres and Redis on your Mac (`localhost`), and it should stay that way: the tests, benchmarks and `make seed` use it, and pointed at Neon they would fill the free database with millions of rows and use up the Upstash allowance in minutes. To keep the URLs safe, store them in a password manager or Apple Passwords. (`.env` is in `.gitignore`, so it is never pushed either way.)
 - Then add the link to the README header (`**Live demo:** https://...`), to the GitHub **About → Website** field, and to your resume.
 
 
 ## 1.6 Check everything
 
-Now that everything is set up, open **[WHAT_TO_CHECK.md](WHAT_TO_CHECK.md)**. Since Docker isn't working yet, do it **on your live link**: wherever it says `http://localhost`, use `https://YOUR-URL.onrender.com` instead. The guide explains exactly which sections to do. It's a click-by-click tour of the landing page, sign-in, booking, the two-window double-booking test and every admin page, and it says what you should see at each step.
+Open **[WHAT_TO_CHECK.md](WHAT_TO_CHECK.md)**. It's a click-by-click tour of the landing page, sign-in, booking, the two-window double-booking test and every admin page, and it says what you should see at each step. You can check in either place:
 
-Open the link a minute early: the first visit after a quiet spell takes 30–60 seconds while the free service wakes up.
+| Where | Needs Docker? | What you can check | Best for |
+|---|---|---|---|
+| **Live link** (`https://YOUR-URL.onrender.com`) | no | Everything in sections 1–5 and 7 | **Recommended.** It's what recruiters will open, and checking it proves the deployment works |
+| **Localhost without Docker** (`http://localhost:8000`) | no: it uses the Homebrew PostgreSQL 18 and Redis already installed on this Mac | Everything in sections 1–5 (see WHAT_TO_CHECK section 0, Option B) | Checking with no wake-up delay and no Upstash usage |
+| Localhost with Docker (`http://localhost`) | yes | Also section 6: two API replicas behind Nginx, Prometheus and Grafana | Later, once Docker opens |
+
+**Is the live link alone enough?** Yes. It runs the same code and the same Docker image, so if sections 1–5 and 7 pass there, SlotGuard works. The local-only parts (two replicas, Grafana dashboards, load tests) were already run and passed for you in Part 2 (steps 2.3–2.7).
+
+If you check on the live link, open it a minute early: the first visit after a quiet spell takes 30–60 seconds while the free service wakes up.
 
 Demo accounts (one-click buttons on the sign-in page):
 
@@ -221,13 +230,16 @@ Demo accounts (one-click buttons on the sign-in page):
 | Member | `demo@slotguard.dev` | `slotguard-demo` |
 | Admin | `admin@slotguard.dev` | `slotguard-demo` |
 
-## 1.7 Publish a release (last step)
-1. On GitHub: repo page → **Releases** (right sidebar) → **Draft a new release**.
-2. **Choose a tag** → type `v2.0.0` → **Create new tag: v2.0.0 on publish**.
-3. **Release title:** `v2.0.0: full-stack booking app`.
-4. **Description:** paste the `v2.0.0` section from `CHANGELOG.md`.
-5. Click **Publish release**.
+## 1.7 Publish a release (optional)
 
+**You don't need this.** The code is already on GitHub, and the README, CI and live demo are what people look at. A release is a named snapshot, a git tag plus notes, shown in the repo's right sidebar under **Releases**. It's useful when people download versions of a library or app. For a portfolio project, it only adds a small "this is a finished version" signal.
+
+If you want it anyway (2 minutes), name it **v2.0.0** so it matches the top entry of `CHANGELOG.md`. A tag that disagrees with the changelog looks careless:
+1. On GitHub: repo page → **Releases** (right sidebar) → **Create a new release**.
+2. **Choose a tag** → type `v2.0.0` → **Create new tag: v2.0.0 on publish**.
+3. **Release title:** `v2.0.0`.
+4. **Description:** 3–4 lines from the README's **Highlights** section.
+5. Click **Publish release**.
 
 ---
 
