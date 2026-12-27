@@ -43,26 +43,9 @@ The invariant is checked after every concurrency test and benchmark with the **a
 
 ## 3. Components
 
-```mermaid
-flowchart LR
-  C[Client / k6] --> N[Nginx<br/>per-IP limit, request id]
-  N --> A1[FastAPI replica 1]
-  N --> A2[FastAPI replica 2]
-  subgraph API["FastAPI (async)"]
-    G[Admission gate<br/>waiting-room token + Redis token bucket]
-    B[Booking service<br/>idempotency + strategy dispatch]
-    Q[Availability service<br/>multirange algebra + cache-aside]
-  end
-  A1 --- API
-  G --> R[(Redis<br/>buckets, queue, hold TTLs,<br/>cache, stream)]
-  B --> P[(PostgreSQL 18<br/>EXCLUDE USING gist<br/>outbox)]
-  Q --> P
-  Q --> R
-  W[Worker process<br/>sweeper · outbox relay ·<br/>consumer · lock sampler] --> P
-  W --> R
-  PR[Prometheus] --> A1 & A2
-  GF[Grafana] --> PR
-```
+![full-stack architecture](docs/images/fullstack.png)
+
+![reservation engine](docs/images/architecture.png)
 
 | Component | Responsibility | Source |
 |---|---|---|
@@ -107,18 +90,7 @@ erDiagram
 
 ## 5. Isolation-level analysis: why check-then-insert fails
 
-```mermaid
-sequenceDiagram
-  participant T1 as Txn 1 (READ COMMITTED)
-  participant DB as PostgreSQL
-  participant T2 as Txn 2 (READ COMMITTED)
-  T1->>DB: SELECT overlap → 0 rows
-  T2->>DB: SELECT overlap → 0 rows (T1 not committed)
-  T1->>DB: INSERT [10:00,11:00)
-  T2->>DB: INSERT [10:00,11:00)
-  T1->>DB: COMMIT ✓
-  T2->>DB: COMMIT ✓  ← double-booked
-```
+![race before and after](docs/images/race-before-after.png)
 
 - **READ COMMITTED** (the Postgres default): every *statement* gets a fresh snapshot. Nothing connects T2's `SELECT` to T1's later `INSERT`: there is no row to lock (the conflicting row doesn't exist yet) and no constraint to violate. Both commit. `tests/concurrency::test_read_committed_allows_the_same_interleaving` replays exactly this interleaving by hand and finds 1 overlapping pair.
 - **REPEATABLE READ** (snapshot isolation) does *not* fix it. The snapshot is frozen for the whole transaction, but write skew on a *predicate* ("no row overlaps this range") is still allowed, because the two transactions write different rows.
@@ -126,6 +98,8 @@ sequenceDiagram
 - **Exclusion constraint**: the check lives *inside* the index insertion, so no isolation trickery is needed. `test_exclusion_constraint_blocks_then_rejects_concurrent_insert` shows the internals. The second inserter **waits on the first transaction's lock**, and when the first commits it gets `23P01 exclusion_violation`. If the first rolled back, the second would succeed.
 
 ## 6. The strategies
+
+![strategy comparison](docs/images/strategies.png)
 
 | Strategy | Mechanism | Who waits for whom | Failure mode |
 |---|---|---|---|
@@ -145,22 +119,7 @@ Retries use **exponential backoff with full jitter** (`uniform(0, min(cap, base�
 
 **Hold → confirm.** A hold is a row with `status='held'` and `expires_at`, so the exclusion constraint applies to holds exactly as to bookings. Redis gets `hold:{id}` with the same TTL, but only as a *hint* for cheap countdown polling. **Postgres decides; Redis never does.**
 
-```mermaid
-sequenceDiagram
-  participant U as User (confirm)
-  participant DB as PostgreSQL
-  participant S as Sweeper
-  Note over DB: hold #42 expires_at = 10:05:00
-  S->>DB: WITH due AS (SELECT … FOR UPDATE SKIP LOCKED) UPDATE … 'expired'
-  U->>DB: UPDATE … SET 'confirmed' WHERE id=42 AND status='held' AND expires_at > now()
-  Note over DB: both target row 42 → row lock serializes them
-  alt sweeper locked first
-    DB-->>U: 0 rows (re-evaluated: status='expired') → 410 HOLD_EXPIRED
-  else confirm locked first
-    DB-->>S: row skipped (SKIP LOCKED); afterwards it's 'confirmed'
-    DB-->>U: 1 row → 200, outbox event in the same txn
-  end
-```
+![hold lifecycle](docs/images/hold-lifecycle.png)
 
 - **Confirm** is one conditional `UPDATE`, so there's no gap between "check" and "set". A retried confirm returns the same booking (idempotent) and emits **one** outbox event; a test checks this.
 - **Lazy expiry.** The constraint strategy first expires overlapping stale holds *in the same transaction*, so an expired hold never blocks a real booking just because the sweeper hasn't run yet.
@@ -169,11 +128,13 @@ sequenceDiagram
 
 **Transactional outbox.** A confirmed booking and its `outbox` row commit in **one transaction**, so there's no dual-write window. The relay claims batches with `SKIP LOCKED`, publishes to a Redis Stream, then marks `published_at`. A crash between publishing and marking re-publishes after restart, so delivery is **at-least-once**. Failures increase `attempts` and push out `next_attempt_at = now() + 2^attempts s` (capped). After `max_attempts` the row is parked with `dead_at` (dead letter) for manual replay. The consumer dedupes on `notifications.booking_id` (`INSERT … ON CONFLICT DO NOTHING`) *inside the same transaction as the side effect*. If sending fails, the dedupe row rolls back and redelivery retries. The guarantee is "at-least-once delivery, effectively-once effect", never "exactly-once".
 
+![transactional outbox](docs/images/outbox.png)
+
 ## 8. Things I only learned by measuring
 
 1. **Exclusion constraints can deadlock, not just conflict.** A B-tree unique index checks for duplicates *while* inserting into the index under a page lock, so one inserter always wins cleanly. An exclusion check runs *after* the heap tuple exists. Two conflicting inserters can each find the other's in-progress tuple and wait on it, and the deadlock detector then aborts one with **`40P01`, not `23P01`**. The race harness first hit this on the PG18 temporal key, which uses the same exclusion machinery. So `constraint` and `temporal_pk` both treat `40P01` as "lost the race": it retries, and the retry sees the committed winner and returns a clean `23P01` → `409`.
 2. **PG18 `WITHOUT OVERLAPS` stalled where `EXCLUDE` did not.** Under ~20 simultaneous conflicting inserts, the harness occasionally produced a **two-backend wait cycle on `transactionid` locks that persisted for ~2 minutes** (`pg_blocking_pids` showed A→B and B→A) on PostgreSQL 18.7, with the default `deadlock_timeout = 1s`. The hand-written `EXCLUDE` on the same harness never did this. Mitigation: every `temporal_pk` attempt runs `SET LOCAL lock_timeout = 750ms` and retries on `55P03`. After that, 25/25 repeated runs took ~0.2 s each. A minimal upstream repro is a TODO.
-3. **The connection pool is the ceiling on the race.** With 1,000 clients and a 20-connection pool, the naive strategy produced **exactly 20 bookings of a 1-seat slot (190 overlapping pairs)** with no artificial delay. Every transaction in flight at the same moment double-booked. Spread over 50 slots, the same load on localhost produced 0, because with sub-millisecond round-trips the window rarely lines up ([bug surface table](README.md#the-bug-is-real-without-tricks)). Bugs like this pass every load test on a laptop and fail in production.
+3. **The connection pool is the ceiling on the race.** With 1,000 clients and a 20-connection pool, the naive strategy produced **exactly 20 bookings of a 1-seat slot (190 overlapping pairs)** with no artificial delay. Every transaction in flight at the same moment double-booked. Spread over 50 slots, the same load on localhost produced 0, because with sub-millisecond round-trips the window rarely lines up ([bug surface table](README.md#the-problem)). Bugs like this pass every load test on a laptop and fail in production.
 4. **The GiST guard costs 91% of raw insert throughput** (1.28M → 115k rows/s in a bulk load). For a booking system that's an easy trade: 115k inserts/s is roughly three orders of magnitude above the write rate of any registration burst, and it buys correctness by construction.
 
 ## 9. Traffic protection
@@ -202,7 +163,7 @@ Availability is cached per `(resource, UTC day)` with a **per-resource generatio
 - `temporal_pk` cannot soft-cancel (PKs cannot be partial). Cancel deletes the row.
 - The waiting room is FIFO per event and does not resist bots (no proof-of-work or CAPTCHA). Tickets live in Redis, so a Redis flush loses queue positions (bookings are unaffected).
 - Prometheus counters are per process; the Compose file runs one Uvicorn process per replica on purpose.
-- Benchmarks in this repo were run on a laptop (see the README environment block). Resume numbers should come from a fixed cloud VM run.
+- Benchmarks were run on a single machine (Apple M5, see the README). Absolute numbers will differ on server hardware; the relative ordering of the strategies is the result.
 
 ## 12. Scaling plan
 
@@ -214,21 +175,9 @@ Availability is cached per `(resource, UTC day)` with a **per-resource generatio
 
 ## 13. The product layer: app, auth, runtime control
 
-```mermaid
-flowchart LR
-  subgraph SPA["React SPA (served by FastAPI from app/static/dist)"]
-    L[Landing<br/>live race, counters, matrix]
-    M[Member app<br/>spaces, slot grid, book/hold/series,<br/>reschedule, .ics, notifications]
-    AD[Admin console<br/>strategy switch, switches, race lab,<br/>telemetry, conflicts, outbox, audit]
-  end
-  SPA -- "Bearer JWT, Idempotency-Key" --> API[FastAPI /api/v1]
-  API --> AU[Auth<br/>scrypt + HS256 JWT, roles]
-  API --> RC[Runtime config<br/>DB row, 2 s cache per process]
-  API --> PO[Policy<br/>hours, max length, no past]
-  API --> ST[Production strategy<br/>chosen at runtime]
-  ST --> BK[(bookings<br/>EXCLUDE USING gist)]
-  AD -. race lab .-> LAB[(bookings_lab<br/>no constraint)]
-```
+![one booking, end to end](docs/images/product-flow.png)
+
+![defence in depth](docs/images/defence-in-depth.png)
 
 **Defence in depth.** Member bookings always go to `bookings`. The admin can make any strategy serve production, naive included, and the exclusion constraint remains the final arbiter: if an app-level protocol lets a race through, the INSERT fails with `23P01`, the API returns `409 SLOT_TAKEN` with `caught_by: "database"`, and `booking_backstop_catches_total{strategy}` counts it. The race lab's two arenas make this visible: the same naive code double-books on `bookings_lab` and is stopped on `bookings`.
 
@@ -244,6 +193,6 @@ flowchart LR
 
 **Verification.** 178 backend tests (including the product and admin flows), Vitest for slot selection, the API client and time-zone formatting, and `scripts/smoke_e2e.py`: 51 end-to-end checks against any running deployment.
 
-## Addendum: deadlock/lock-timeout fallback (found in Docker, Dec 2026)
+## Addendum: deadlock/lock-timeout fallback under heavy contention
 
 Under 200 concurrent overlapping requests on 3 resources, `constraint` (and, intermittently, `temporal_pk`) exhausted its optimistic retries: each lost exclusion-check race costs a deadlock-detector abort (1 s default) or a `lock_timeout`. Fix: both strategies now try 3 optimistic attempts (short `lock_timeout`, retry on 40P01/55P03), then fall back to taking `pg_advisory_xact_lock(resource_id)` before the INSERT, which serializes the stragglers per resource so they cannot form a wait cycle. Correctness is unchanged (the constraint still decides); only the retry path differs. 15/15 repeated runs of the race harness and 3/3 full-suite runs passed after the change.

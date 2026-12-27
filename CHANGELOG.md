@@ -10,7 +10,9 @@
 - Fix: the in-API stream consumer blocked longer than the Redis socket timeout.
 - Interactive overlap audits (landing page, admin overview, conflict center) scan member spaces plus the 200 most recent race resources, so they answer in milliseconds after a 5M-row seed; `make audit` remains the full-table proof. Covered by a regression test.
 - `POST /resources` (engine/benchmark API) creates internal resources; migration 0002 marks pre-existing benchmark resources internal so they never appear in the catalog.
-- `scripts/smoke_e2e.py` / `make smoke`: 51 end-to-end checks against any running deployment. New docs: `docs/WHAT_TO_CHECK.md` (click-by-click checklist), a two-part `docs/SETUP_GUIDE.md`, ADR 0005, app screenshots in `docs/images/`.
+- `scripts/smoke_e2e.py` / `make smoke`: 51 end-to-end checks against any running deployment.
+- Free-tier deployment (Render + Neon + Upstash) with Redis degraded mode.
+- Docs: architecture, strategy, hold-lifecycle, outbox and product-flow diagrams; ADR 0005; app screenshots; `docs/VERIFICATION.md`.
 - 178 backend tests.
 
 ## v1.0.0
