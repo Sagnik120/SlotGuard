@@ -34,3 +34,8 @@ npm-debug.log*
 .env.*
 !.env.example
 .ipynb_checkpoints/
+
+# local-only docs
+docs/INTERVIEW_PREP.md
+docs/DIAGRAM_PROMPTS.md
+docs/WHAT_TO_CHECK.md
