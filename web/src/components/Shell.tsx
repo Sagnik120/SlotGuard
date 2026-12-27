@@ -78,7 +78,7 @@ export function Shell({ admin }: { admin?: boolean }) {
             {l.label}
           </Item>
         ))}
-        <div className="nav-section">{admin ? 'Member app' : 'Workspace'}</div>
+        {(admin || user.role === 'admin') && <div className="nav-section">{admin ? 'Member app' : 'Workspace'}</div>}
         {admin ? (
           <Item to="/app" icon={LayoutDashboard}>
             Open member app
@@ -87,11 +87,7 @@ export function Shell({ admin }: { admin?: boolean }) {
           <Item to="/admin" icon={ShieldCheck}>
             Admin console
           </Item>
-        ) : (
-          <a className="navlink" href="/#how">
-            <Wrench size={18} /> How it works
-          </a>
-        )}
+        ) : null}
         <div className="sidebar-foot">
           <div className="user-card">
             <div className="avatar">{initials(user.name)}</div>
