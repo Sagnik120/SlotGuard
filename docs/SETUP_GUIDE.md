@@ -1,264 +1,304 @@
-# SlotGuard: Setup guide (step by step, first-time friendly)
+# SlotGuard: Setup guide
 
-This guide covers everything that needs a browser, an account or your own machine. The code, tests, benchmarks and docs are already done. Work through the parts in order; each part says how long it takes and how to check it worked.
+This guide has two parts:
 
-| Part | What | Time | Needed for |
+- **Part 1: what you do yourself.** Work in your browser and with your own accounts, in this order: **set everything up first** (GitHub, diagram, live demo), **then check everything** (locally and on the live link), then publish the release. Each step is written for a first-time user.
+- **Part 2: what was already run for you.** Every terminal command (install, migrate, test, build, Docker, load test, screenshots), with the exact commands and the results from the last run, so you can re-run any of them.
+
+> **No payments.** Everything here uses free plans: Docker Desktop (personal use), GitHub (public repo + Actions), and for the live demo Neon, Upstash and Render. None of them can bill you unless you add a card and upgrade. **If any website asks for a credit card, stop and skip that step.** The app itself never calls a paid or third-party API.
+
+| Part | Step | Time | Required? |
 |---|---|---|---|
-| A | Install the tools on your Mac | 15 min | everything |
-| B | Run the full stack locally with Docker (+ frontend tests) | 15 min | screenshots, GIF, Grafana |
-| C | Put the code on GitHub + turn on CI | 15 min | CI badge, recruiters |
-| D | *(Optional, later)* Deploy a free live demo (Neon + Upstash + Render) | 40 min | a public link |
-| E | Capture the README visuals (GIF, screenshots, diagrams) | 30 min | README polish |
-| F | *(Optional, later)* Run the benchmarks on a fixed cloud VM | 60 min | cloud-VM numbers |
-| G | Tag a release | 5 min | GitHub checklist |
-
-> **Note on what already ran:** the tests and benchmarks were run on your Mac against a *temporary* PostgreSQL 18 and Redis (Homebrew binaries, with data in a temp folder). That temporary data may disappear after a reboot. Docker (Part B) is the permanent, reproducible way to run everything.
-
----
-
-## Part A: Install the tools (one time)
-
-### A1. Homebrew (probably already installed)
-1. Open **Terminal** (press `Cmd + Space`, type `Terminal`, press Enter).
-2. Run `brew --version`. If it prints a version, skip to A2.
-3. Otherwise go to <https://brew.sh>, copy the one-line install command shown on the page, paste it into Terminal, press Enter and follow the prompts.
-
-### A2. Docker Desktop
-1. Go to <https://www.docker.com/products/docker-desktop/>.
-2. Click **Download for Mac – Apple Silicon** (your Mac has an Apple M-series chip).
-3. Open the downloaded `Docker.dmg` and drag the **Docker** whale icon into **Applications**.
-4. Open **Applications → Docker**. Accept the terms. On the "Sign in" screen you can click **Skip** (no account needed).
-5. Wait until the whale icon in the top menu bar stops animating.
-6. Check: in Terminal run `docker compose version`. It should print a version.
-7. Optional but recommended: open the Docker whale menu → **Settings → Resources** and give Docker at least **4 CPUs and 6 GB memory** → **Apply & restart**.
-
-### A3. Python 3.12, k6, PostgreSQL client
-```bash
-brew install python@3.12 k6 libpq
-brew link --force libpq        # gives you the `psql` command
-```
-> **If `brew link` errors** with "Target /opt/homebrew/bin/clusterdb is a symlink belonging to postgresql@18": ignore it. That means PostgreSQL 18 is already installed and already provides `psql`. Check with `psql --version`. If it prints a version, you are done with A3; do **not** use `--overwrite`. (If `psql` is not found, run `export PATH="/opt/homebrew/opt/libpq/bin:$PATH"` and add the same line to `~/.zshrc`.)
-
-### A3b. Node.js (only needed to run the frontend tests/dev server on your Mac)
-The Docker build compiles the React app inside the image, so **Docker alone is enough to run everything**. Install Node only if you want `make web-test` or `make web-dev`: `brew install node@20` (then `brew link --overwrite node@20` if `node --version` is not v20+), and run `cd web && npm ci` once.
-
-### A4. Python environment for the repo
-```bash
-cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
-python3.12 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-```
-> **Do not paste comments into the terminal.** zsh treats `# skip if ...` as arguments, so an earlier version of this line created junk virtualenv folders named `#`, `skip`, `if`, `the`, `folder`, `already`, `exists` (thousands of files that then showed up in `git status`). If you see those folders, delete them: `rm -rf '#' skip if the folder already exists`. If `.venv` already exists, running the first command again is harmless.
+| 1 | 1.1 Check Docker Desktop is running | 2 min | yes |
+| 1 | 1.2 Put the code on GitHub and turn on CI | 20 min | yes |
+| 1 | 1.3 Give me your architecture diagram | 2 min | your choice |
+| 1 | 1.4 Make the GitHub page look finished | 5 min | yes |
+| 1 | 1.5 Free live demo (Neon + Upstash + Render) | 40 min | yes (you chose to) |
+| 1 | 1.6 Check everything with WHAT_TO_CHECK.md | 40–50 min | yes |
+| 1 | 1.7 Publish a release | 5 min | yes, last |
+| 2 | 2.1–2.9 Commands that were run, with results | already done | re-run any time |
 
 ---
 
-## Part B: Run everything locally with Docker
+# Part 1: what you do
 
+## 1.1 Check Docker Desktop is running
+
+Docker Desktop is already installed on this Mac, and the SlotGuard stack was rebuilt with the latest code (Part 2, step 2.6).
+
+Docker Desktop is already installed on this Mac, and the SlotGuard stack was rebuilt with the latest code (Part 2, step 2.6).
+
+1. Look at the top menu bar for the **whale icon**. If it's missing, open **Applications → Docker** and wait until the whale stops animating.
+2. Open **Terminal** (`Cmd + Space`, type `Terminal`, press Enter) and paste:
+   ```bash
+   cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
+   docker compose ps
+   ```
+3. **You should see** eight lines (api-1, api-2, worker, postgres, redis, nginx, prometheus, grafana). The api, postgres and redis lines say `(healthy)`.
+4. If nothing is listed, start the stack with `docker compose up -d`, which takes a few seconds.
+
+If Terminal says `docker: command not found`, run this once, then retry:
 ```bash
-cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
-cp .env.example .env                 # defaults are fine for local use
-docker compose up --build -d         # the first build takes ~3-5 minutes
-docker compose ps                    # every service should say "running" / "healthy"
+echo 'export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
-Open these in your browser:
+## 1.2 Put the code on GitHub and turn on CI
 
-| URL | What you should see |
-|---|---|
-| <http://localhost> | the **SlotGuard web app** (React): landing page → **Try the demo** (member) or **Admin demo**. Demo logins: `demo@slotguard.dev` (member) and `admin@slotguard.dev` (admin), password `slotguard-demo` |
-| <http://localhost/admin/race-lab> (after admin login; sidebar → *Race lab*) | click **Race every strategy**: `naive` shows red double-bookings, every other row shows green `0 ✓`. This is the GIF for Part E |
-| <http://localhost/docs> | Swagger UI with all endpoints |
-| <http://localhost:3000> | Grafana. Left menu → **Dashboards** → folder **SlotGuard** → **SlotGuard** (log in with `admin` / `admin` if asked, then click **Skip**) |
-| <http://localhost:9090/targets> | Prometheus: two `slotguard-api` targets, both **UP** |
+### Create the repository (browser)
+1. Go to <https://github.com> and sign in as **Sagnik120**.
+2. Click the **+** icon (top right) → **New repository**.
+3. **Repository name:** `SlotGuard` (exactly this; the README badge points at `Sagnik120/SlotGuard`).
+4. **Description:** `Full-stack booking app on a contention-safe reservation engine: six concurrency strategies benchmarked on PostgreSQL 18`.
+5. Choose **Public**. Leave **Add a README**, **.gitignore** and **license** unticked (the repo already has them).
+6. Click **Create repository** and keep the page open.
 
-Run the test suite against the Docker database (in a second Terminal tab):
-```bash
-docker compose exec postgres createdb -U slotguard slotguard_test
-export SLOTGUARD_TEST_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard_test
-export SLOTGUARD_TEST_REDIS_URL=redis://localhost:6379/15
-make test            # expect: 177 passed (a one-off failure is a bug: see docs/PHASE_B_RESULTS.md)
-make web-test        # optional, needs Node (A3b): typecheck + 11 frontend tests
-```
-
-Seed 5M rows and run the benchmarks locally (optional, about 15 minutes):
-```bash
-export SLOTGUARD_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard
-make seed explain bench-spike bench-matrix
-python -m bench.summarize bench/results/spike.json bench/results/matrix.json
-```
-
-> **k6 on macOS:** macOS only queues 128 pending TCP connections by default, so a 1,000-VU spike from a Mac shows `connection reset by peer`. Before running k6 locally, run `sudo sysctl -w kern.ipc.somaxconn=4096` (this resets on reboot), or run k6 from the Linux VM in Part F.
-
-Stop everything with `docker compose down`. Use `docker compose down -v` only when you really want to delete the database volume (it erases all data; the app re-seeds demo data on the next start).
-
-> **Two API replicas start at the same time**, and both run `alembic upgrade head`. The migration runner takes a Postgres advisory lock (`migrations/env.py`) so they take turns. If you ever see `column ... already exists` in the api logs, you are on an old image: `docker compose up --build -d`.
-> **After changing code**, rebuild with `docker compose up --build -d`; plain `up` reuses the old image.
-
----
-
-## Part C: Put the code on GitHub and turn on CI
-
-### C1. Create the repository (browser)
-1. Go to <https://github.com> and sign in.
-2. Top-right **+** icon → **New repository**.
-3. **Repository name:** `SlotGuard`. **Description:** `Contention-safe reservation engine. Six concurrency-control strategies benchmarked on PostgreSQL 18`.
-4. Choose **Public**. Do **not** tick "Add a README", ".gitignore" or "license" (the repo already has them).
-5. Click **Create repository**. Keep the page open; it shows your repo URL.
-
-### C2. Push the code (Terminal)
-Run:
+### Push the code (Terminal; you run these, since git was never run for you)
+Paste these lines one at a time:
 ```bash
 cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
 git init -b main
 git add .
-git status --short | wc -l      # expect roughly 150-250 files. Thousands means something is not ignored: STOP
-git status                      # check: NO .env, NO .venv, NO node_modules, NO dist folder in the list
-git commit -m "SlotGuard v1.0.0: contention-safe reservation engine"
+git status --short | wc -l
+```
+The last command prints a number. **It should be roughly 200–260.** If it shows thousands, stop: something that should be ignored (such as `node_modules`) got in. Run `rm -rf .git`, check `.gitignore`, and start again from `git init`.
+
+Then:
+```bash
+git status | grep -E "node_modules|\.venv|\.env$|static/dist" ; echo "nothing above this line = good"
+git commit -m "SlotGuard v2.0.0: full-stack booking app on a contention-safe engine"
 git remote add origin https://github.com/Sagnik120/SlotGuard.git
 git push -u origin main
 ```
-If Git asks for a password, use a **Personal Access Token**: GitHub → your avatar → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token**, tick **repo**, generate, copy, and paste it as the password.
+If Git asks for a password, it wants a **Personal Access Token**, not your GitHub password:
+1. GitHub → your avatar (top right) → **Settings**.
+2. Left menu, at the bottom: **Developer settings** → **Personal access tokens** → **Tokens (classic)** → **Generate new token (classic)**.
+3. Note: `slotguard push`. Expiration: 30 days. Tick **repo** and **workflow** (needed to push the CI file). Click **Generate token**.
+4. Copy the token and paste it when Git asks for the password. The paste is invisible; that's normal.
 
-> A clean commit history matters (Playbook §4). For later changes, make small commits with clear messages, e.g. `bench: add 2,000-VU backpressure run`.
+### Turn on CI
+1. Refresh the repo page. Your files should be there.
+2. Click the **Actions** tab. If you see a yellow box, click **I understand my workflows, go ahead and enable them**.
+3. Open the running **ci** workflow. Four jobs should turn green: **lint**, **web** (typecheck + tests + build of the React app), **test** (178 tests against real PostgreSQL 18 and Redis) and **docker** (builds the image). This takes about 5–8 minutes.
+4. Go back to the **Code** tab. The **ci** badge at the top of the README says **passing**.
 
-> **What must never be committed** (all already in `.gitignore`): `.venv/`, `web/node_modules/` (~10,000 files), `app/static/dist/` (build output), `.env`, `__pycache__/`, `.hypothesis/`, `*.egg-info/`. If an earlier `git add` already staged them, git keeps tracking them even after `.gitignore` is fixed. Easiest fix for a repo with no pushed history: delete the hidden `.git` folder (`rm -rf .git`) and redo C2 from `git init -b main`.
+If a job is red, click it, open the failing step and read the last 30 lines. GitHub Actions is free for public repositories.
 
-### C3. Badge links
-The README badge already points at `Sagnik120/SlotGuard`. Name the GitHub repo exactly `SlotGuard` so the badge resolves; it shows "passing" after the first CI run.
+## 1.3 Give me your architecture diagram
 
-### C4. Check CI
-1. On the repo page click the **Actions** tab. If asked, click **I understand my workflows, go ahead and enable them**.
-2. Open the **ci** run. Three jobs should go green: **lint → test → docker**. The test job runs all four suites against real Postgres 18 + Redis containers.
-3. The badge at the top of the README turns green once the run passes.
+The README and DESIGN.md already contain Mermaid diagrams, which GitHub draws automatically, so this step is optional.
 
-### C5. Make the repo look finished
-On the repo page, click the ⚙️ gear next to **About** (right side):
-- **Topics:** `postgresql`, `concurrency`, `fastapi`, `redis`, `system-design`, `benchmarking`, `distributed-systems`, `python`.
-- Save. Then pin the repo: your GitHub profile → **Customize your pins** → tick `SlotGuard`.
+1. Make or export your diagram as a **PNG** (about 1600 px wide is ideal).
+2. Save it anywhere on your Mac, for example on the Desktop as `architecture.png`.
+3. Send me the file path in the chat (for example: *"diagram is at ~/Desktop/architecture.png"*). I will copy it to `docs/images/architecture.png`, add it under **## Architecture** in README.md and check that the link works.
+4. Push the change yourself:
+   ```bash
+   git add docs/images/architecture.png README.md && git commit -m "docs: architecture diagram" && git push
+   ```
 
----
+If you want ideas for what to draw, [DIAGRAM_PROMPTS.md](DIAGRAM_PROMPTS.md) lists what each diagram should show.
 
-## Part D: Free live demo (Neon Postgres + Upstash Redis + Render), optional, for later
 
-> Skipped for v1.0. When you do it, add a **Live demo** link to the README header and the GitHub **About → Website** field. Until then, the README advertises the one-command Docker run instead, so nothing looks unfinished.
+## 1.4 Make the GitHub page look finished
+1. On the repo page, click the ⚙️ gear next to **About** (right side).
+2. **Topics:** add `postgresql`, `concurrency`, `fastapi`, `react`, `typescript`, `redis`, `system-design`, `benchmarking`, `full-stack`. Click **Save changes**.
+3. Pin it: open your GitHub profile → **Customize your pins** → tick **SlotGuard** → **Save pins**.
+4. Scroll the README on GitHub and check that the app screenshots (`docs/images/app-*.png`, captured in Part 2, step 2.8) display. (Do this after step 1.3, once your diagram is in.)
 
-The demo runs the API and workers in **one** free Render web service (`SLOTGUARD_RUN_WORKERS_IN_API=true`).
+## 1.5 Free live demo (Neon + Upstash + Render, no credit card)
+This gives you a public link such as `https://slotguard-xxxx.onrender.com`. Do it after the code is on GitHub (step 1.2), because Render builds from your repository.
 
-### D1. Neon (managed PostgreSQL)
-1. Go to <https://neon.tech> → **Sign up** (GitHub login is quickest).
-2. **Create project**: name `slotguard`, **Postgres version: 18** if offered (otherwise 17: everything works except the `temporal_pk` strategy, which the app detects and hides automatically), region closest to you (e.g. *AWS Asia Pacific (Singapore)*).
-3. On the project dashboard click **Connect**. In the dialog:
-   - **Turn OFF "Connection pooling"**. You need the *direct* connection: asyncpg's prepared statements and the per-session `statement_timeout`/`lock_timeout` settings don't work through a transaction-mode pooler.
-   - Copy the connection string. It looks like `postgresql://neondb_owner:XXXX@ep-cool-name-123456.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`.
-4. Rewrite it for SlotGuard (two edits):
-   - `postgresql://` → `postgresql+asyncpg://`
-   - `?sslmode=require` → `?ssl=require` (and delete any `&channel_binding=...` part)
+It uses three free plans. None of them bills you unless you add a card and upgrade, which you should not do. Free-plan numbers change from time to time, so glance at each pricing page when you sign up.
 
-   Result: `postgresql+asyncpg://neondb_owner:XXXX@ep-cool-name-123456.ap-southeast-1.aws.neon.tech/neondb?ssl=require`. Save it in a notes file; this is your **DATABASE_URL**.
+| Service | Free-plan limits that matter | What happens at the limit |
+|---|---|---|
+| **Neon** (PostgreSQL) | 0.5 GB storage; compute sleeps after 5 min idle; a monthly compute-hour allowance | The database pauses until next month. No bill |
+| **Upstash** (Redis) | A monthly command allowance (about 500,000 commands at the time of writing) and 256 MB | Upstash stops serving requests until the month resets. No bill |
+| **Render Web Service** | 750 instance-hours a month; sleeps after 15 min without visitors | The service stops until next month. No bill |
 
-### D2. Upstash (managed Redis)
-1. Go to <https://upstash.com> → **Sign up**.
-2. **Redis → Create Database**: name `slotguard`, type **Regional**, same region as Neon, plan **Free**. Click **Create**.
-3. On the database page, find the **Connect** section, choose the **redis-cli / URL** tab, and copy the URL that starts with `rediss://default:...@...upstash.io:6379`. This is your **REDIS_URL** (keep the double `s`: it means TLS).
+### Read this first: how SlotGuard uses your Upstash allowance
 
-### D3. Render (runs the Docker image)
-1. Go to <https://render.com> → **Get Started** → sign up **with GitHub**, and allow access to the `slotguard` repo.
-2. Dashboard → **+ New** → **Web Service** → pick the `slotguard` repo → **Connect**.
+On the free demo, the background workers run inside the web process (`SLOTGUARD_RUN_WORKERS_IN_API=true`). While the service is **awake**, the notification worker checks Redis about 4 times a second, roughly **8 commands a second, or about 29,000 an hour**. While Render has the service **asleep**, it uses nothing.
+
+- One visit keeps the service awake for about 15–20 minutes, so it costs about **8,000–10,000 commands**. The allowance covers roughly **50 visits a month** (about 17 awake hours).
+- If the allowance runs out, **you are still not charged.** Upstash refuses commands, and SlotGuard switches to its built-in degraded mode: booking, the double-booking guarantee and the admin pages keep working from Postgres. Only caching, rate limiting and new notifications pause until the next month.
+- So: **don't keep the live tab open all day**, never run load tests (k6) against it, and run the smoke script against the live link only a few times.
+- Do **not** set `SLOTGUARD_RUN_WORKERS_IN_API=false` to save commands. Without the workers, expired holds are never released, so a slot someone held and abandoned stays blocked.
+
+### A. Neon (database)
+1. Go to <https://neon.tech> → **Sign up** → **Continue with GitHub**. Do not add a payment method.
+2. **Create project:** name `slotguard`. **Postgres version:** 18 if offered, otherwise 17 (everything works on 17; only the optional *PG18 temporal* strategy is hidden). **Region:** *AWS Asia Pacific (Singapore)*. Click **Create**.
+3. On the project page click **Connect**. In the dialog, **turn OFF "Connection pooling"** and copy the connection string. It looks like
+   `postgresql://neondb_owner:XXXX@ep-name-123.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require`
+4. Make two edits in a text editor:
+   - change `postgresql://` to `postgresql+asyncpg://`
+   - replace everything after `?` with `ssl=require`
+
+   Result: `postgresql+asyncpg://neondb_owner:XXXX@ep-name-123.ap-southeast-1.aws.neon.tech/neondb?ssl=require`. This is your **DATABASE_URL**. Keep it private; it contains a password.
+
+### B. Upstash (Redis)
+1. Go to <https://upstash.com> → **Login / Sign up** → **Continue with GitHub** (or Google). Do not add a payment method.
+2. In the console, click **Redis** → **+ Create Database**.
+3. **Name:** `slotguard` · **Primary region:** *AWS ap-southeast-1 (Singapore)*, the same area as Neon and Render · leave **Eviction** off · **Plan:** **Free**. Click **Create**.
+   If it asks you to choose a paid plan or enter a card, go back and choose **Free**.
+4. On the database page, under **Connect**, choose the **Redis** / `redis-cli` tab (not *REST*). Copy the URL. It looks like
+   `rediss://default:AbCdEf123...@apt-otter-12345.upstash.io:6379`
+   Make sure it starts with **`rediss://`** (two s's means encrypted; Upstash requires it). This is your **REDIS_URL**. Keep it private; it contains a password.
+5. Later, the **Usage** tab of this page shows how many commands you've used this month. Check it once a week or so.
+
+### C. Render Web Service (the app)
+1. Go to <https://render.com> → **Get Started for Free** → **GitHub**. Allow access to the `SlotGuard` repository. Do not add a payment method.
+2. Dashboard → **+ New** → **Web Service** → choose the `SlotGuard` repo → **Connect**.
 3. Fill in:
-   - **Name:** `slotguard` (your URL becomes `https://slotguard-xxxx.onrender.com`)
-   - **Region:** the closest to your Neon region
-   - **Branch:** `main` · **Runtime / Language:** **Docker** (auto-detected from the `Dockerfile`)
-   - **Instance type:** **Free**
-4. Scroll to **Environment Variables** → **Add Environment Variable** for each row:
+   - **Name:** `slotguard` · **Region:** *Singapore* (same region as Neon and Upstash) · **Branch:** `main`
+   - **Language:** **Docker** (detected from the `Dockerfile`) · **Instance type:** **Free**
+4. **Environment Variables** → **Add Environment Variable** for each row. For the two secrets, run `openssl rand -hex 32` in Terminal and paste the output:
 
    | Key | Value |
    |---|---|
-   | `SLOTGUARD_DATABASE_URL` | your DATABASE_URL from D1 |
-   | `SLOTGUARD_REDIS_URL` | your REDIS_URL from D2 |
-   | `SLOTGUARD_RUN_WORKERS_IN_API` | `true` |
-   | `SLOTGUARD_DB_POOL_SIZE` | `10` |
-   | `SLOTGUARD_ADMISSION_SECRET` | any long random string (e.g. run `openssl rand -hex 32` in Terminal) |
-   | `WEB_CONCURRENCY` | `1` |
-   | `SLOTGUARD_JWT_SECRET` | another long random string (`openssl rand -hex 32`); **required**, logins are signed with it |
+   | `SLOTGUARD_DATABASE_URL` | your DATABASE_URL from A |
+   | `SLOTGUARD_REDIS_URL` | your REDIS_URL from B |
    | `SLOTGUARD_ENV` | `prod` |
-   | `SLOTGUARD_SEED_DEMO_ON_STARTUP` | `true` (creates the demo spaces and the two demo logins on first boot) |
-   | `SLOTGUARD_ALLOW_USER_HEADER` | `false` (never `true` on a public URL) |
+   | `SLOTGUARD_JWT_SECRET` | a random string from `openssl rand -hex 32` |
+   | `SLOTGUARD_ADMISSION_SECRET` | another random string |
+   | `SLOTGUARD_RUN_WORKERS_IN_API` | `true` |
+   | `SLOTGUARD_SEED_DEMO_ON_STARTUP` | `true` |
+   | `SLOTGUARD_ALLOW_USER_HEADER` | `false` |
+   | `SLOTGUARD_DB_POOL_SIZE` | `5` |
+   | `WEB_CONCURRENCY` | `1` |
 
-5. Open **Advanced** → **Health Check Path** → `/healthz`.
-6. Click **Create Web Service**. The first deploy takes ~5 minutes. The logs should end with JSON lines like `"msg": "slotguard up: strategies=[...]"`. The container runs `alembic upgrade head` automatically before starting, and the Docker build compiles the React app (Render needs no Node setup; the first build is slower, ~6-8 min).
-7. Open your service URL (shown at the top of the Render page, ending in `.onrender.com`), click **Admin demo**, go to **Race lab** and click **Race every strategy**. Also open `/docs` and `/readyz` (expect `"db": true, "redis": true`).
+5. **Advanced → Health Check Path:** `/healthz`.
+6. Click **Create Web Service**. The first build takes 6–10 minutes (it builds the React app and the Python image). The log ends with lines containing `slotguard up` and `demo seed`.
+7. Open the URL at the top of the page (ending in `.onrender.com`) and try the landing race, a demo sign-in and one booking. You can also run the automatic check against it:
+   `.venv/bin/python scripts/smoke_e2e.py --base https://YOUR-URL.onrender.com`
 
-> **Free-tier behaviour:** Render puts free services to sleep after ~15 minutes idle, and the first request then takes ~30-50 s to wake it. Before sharing the link (or an interview), open it once to warm it up. Do **not** run benchmarks against the free tier; its numbers are meaningless (use Part F).
+**Good to know:**
+- After 15 minutes without visitors the service sleeps, and the next visit takes 30–60 seconds to wake it. Open the link a minute before you share it.
+- **Never run k6 or other load tests against the free services.** The numbers mean nothing, and a load test burns the free allowance.
+- Then add the link to the README header (`**Live demo:** https://...`), to the GitHub **About → Website** field, and to your resume.
 
-### D4. Put the link everywhere
-- README: add `**Live demo:** <your Render URL>` above the "Run it in one command" line.
-- GitHub **About → Website** (Part C5).
-- Your resume project line.
+
+## 1.6 Check everything
+
+Now that everything is set up, open **[WHAT_TO_CHECK.md](WHAT_TO_CHECK.md)** and follow it from top to bottom, first on your Mac at <http://localhost>, then the short live-demo section on your `onrender.com` link. It's a click-by-click tour of the landing page, sign-in, booking, the two-window double-booking test and every admin page, and it says what you should see at each step.
+
+Demo accounts (one-click buttons on the sign-in page):
+
+| Account | Email | Password |
+|---|---|---|
+| Member | `demo@slotguard.dev` | `slotguard-demo` |
+| Admin | `admin@slotguard.dev` | `slotguard-demo` |
+
+## 1.7 Publish a release (last step)
+1. On GitHub: repo page → **Releases** (right sidebar) → **Draft a new release**.
+2. **Choose a tag** → type `v2.0.0` → **Create new tag: v2.0.0 on publish**.
+3. **Release title:** `v2.0.0: full-stack booking app`.
+4. **Description:** paste the `v2.0.0` section from `CHANGELOG.md`.
+5. Click **Publish release**.
+
 
 ---
 
-## Part E: README visuals
+# Part 2: commands that were run for you (with results)
 
-### E1. Demo GIF (the "hook" from the spec)
-1. Install **Kap** (free GIF recorder): `brew install --cask kap`, or download from <https://getkap.co>.
-2. Open <http://localhost> (Docker stack from Part B) and set **Contenders = 25**.
-3. Start Kap, draw a frame around the browser content, click record, click **Race every strategy**, wait until all rows are filled, stop.
-4. Export as **GIF**, ≤ 15 s, width ≤ 900 px. Save it as `docs/images/race-lab.gif`.
-5. In README.md, add under "The bug is real without tricks": `![race lab](docs/images/race-lab.gif)`.
-
-### E2. Audit-query screenshot (before → after)
+Everything below ran on this Mac on **25 Dec 2026**. You don't need to repeat it. Re-run any step after you change code. Every command starts from the project folder:
 ```bash
-# terminal 1: Docker stack from Part B is running
-for s in naive constraint; do STRATEGY=$s BASE_URL=http://localhost VUS=300 SLOTS=1 k6 run -q bench/k6/spike.js; done
-psql postgresql://slotguard:slotguard@localhost:5432/slotguard -f bench/audit.sql
+cd "/Users/shrustijain/Documents/Off Campus Placement/SlotGuard"
 ```
-Screenshot the terminal (`Cmd + Shift + 4`, then drag): `bookings_lab` > 0 (naive), `bookings` = 0 (constraint). Save as `docs/images/audit.png`.
 
-### E3. Grafana screenshot
-While a k6 matrix run is going (`HOT=1 STRATEGY=optimistic BASE_URL=http://localhost k6 run bench/k6/matrix.js`), open the Grafana dashboard, set the time range (top right) to **Last 5 minutes**, and screenshot the panels "Booking attempts", "p95/p99 by strategy" and "Strategy retries". Save as `docs/images/grafana.png` and add it to the README's Benchmarks section.
+### Results at a glance
 
-### E4. Diagrams
-The README and DESIGN.md already contain Mermaid diagrams, which GitHub renders automatically. For polished images, use the prompts in [DIAGRAM_PROMPTS.md](DIAGRAM_PROMPTS.md) with Gemini, save the PNGs in `docs/images/`, and reference them in the README (e.g. replace the Mermaid architecture block with `![architecture](docs/images/architecture.png)`, keeping the Mermaid version in DESIGN.md).
+| Check | Command | Result |
+|---|---|---|
+| Lint + format | `make lint` | clean |
+| Backend tests | `make test` | **178 passed** (60 unit · 92 integration · 23 concurrency · 3 property), **90 %** line coverage |
+| Frontend | `make web-test` | `tsc` clean, **11 passed** |
+| Frontend build | `make web` | built into `app/static/dist` |
+| Docker stack | `docker compose up --build -d` | 8 services up; api ×2, postgres and redis healthy |
+| End-to-end smoke (Docker, via Nginx) | `make smoke BASE=http://localhost` | **51 passed, 0 failed** |
+| End-to-end smoke (single process) | `make smoke BASE=http://localhost:8000` | **51 passed, 0 failed** |
+| Prometheus / Grafana | API checks | 2/2 targets **up**; Grafana healthy |
+| k6 spike (50 users, 1 slot) | see 2.7 | naive and constraint: 1 created, 49 conflicts, 0 errors |
+| Screenshots | see 2.8 | 11 images in `docs/images/app-*.png` |
 
----
+### 2.1 Tools
+Already installed: Python 3.12, Node 20, Homebrew PostgreSQL 18 and Redis, k6 and Docker Desktop. On a new Mac:
+```bash
+brew install python@3.12 node@20 postgresql@18 redis k6
+brew install --cask docker
+```
 
-## Part F: Benchmarks on a fixed cloud VM (optional, for later)
+### 2.2 Python environment
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+```
 
-> **Skipping this is fine.** The README numbers then come from your Mac (state that in the Environment line). Go straight from Part E to Part G.
+### 2.3 Lint and backend tests
+The tests need a PostgreSQL database called `slotguard_test` and a Redis. The easiest source is the Docker stack:
+```bash
+docker compose exec postgres createdb -U slotguard slotguard_test     # once; "already exists" is fine
+export SLOTGUARD_TEST_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard_test
+export SLOTGUARD_TEST_REDIS_URL=redis://localhost:6379/15
+make lint
+make test        # 178 passed
+make cov         # the same tests plus a coverage table: TOTAL 90 %
+```
+The integration, concurrency and property tests run against **real PostgreSQL 18 and Redis**, and the schema is built by the real Alembic migrations.
 
-Laptop numbers are fine for development, but resume numbers should come from a machine anyone could rent. Example: a **DigitalOcean** droplet (AWS EC2 `c7g.xlarge` works the same way).
+### 2.4 Frontend: typecheck, tests, build
+```bash
+make web-test    # tsc --noEmit + 11 Vitest tests
+make web         # npm ci + vite build -> app/static/dist (FastAPI serves it)
+```
 
-1. Go to <https://www.digitalocean.com> → sign up (new accounts usually get free credit).
-2. **Create → Droplets**: region **Bangalore (BLR1)**, image **Ubuntu 24.04 LTS**, size **CPU-Optimized → 4 vCPU / 8 GB**.
-3. **Authentication → SSH Key → New SSH Key**. In your Mac Terminal run `ssh-keygen -t ed25519` (press Enter three times), then `cat ~/.ssh/id_ed25519.pub`, copy the output into the box, and name it `mac`.
-4. Click **Create Droplet** and copy its **IP address**.
-5. Connect and set it up:
-   ```bash
-   ssh root@<droplet-ip>
-   curl -fsSL https://get.docker.com | sh
-   apt-get install -y make python3-venv python3-pip postgresql-client
-   snap install k6 || (curl -sL https://dl.k6.io/key.gpg | gpg --dearmor -o /usr/share/keyrings/k6.gpg && echo "deb [signed-by=/usr/share/keyrings/k6.gpg] https://dl.k6.io/deb stable main" > /etc/apt/sources.list.d/k6.list && apt-get update && apt-get install -y k6)
-   git clone https://github.com/Sagnik120/SlotGuard.git && cd SlotGuard
-   docker compose up --build -d
-   python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-   export SLOTGUARD_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard
-   PATH=$PWD/.venv/bin:$PATH BASE_URL=http://localhost ./bench/run_matrix.sh   # ~45-60 min
-   ```
-6. Copy the results back to your Mac (run this **on your Mac**):
-   ```bash
-   scp -r root@<droplet-ip>:SlotGuard/bench/results ./bench/results-vm
-   ```
-7. Update the README benchmark tables and the **Environment** line (`DigitalOcean CPU-Optimized 4 vCPU / 8 GB, Ubuntu 24.04, Docker limits from docker-compose.yml`).
-8. **Destroy the droplet** when done (Droplet page → **Destroy**) so it stops billing.
+### 2.5 Run without Docker (single process)
+```bash
+brew services start postgresql@18 redis
+createuser -s slotguard; createdb -O slotguard slotguard        # once
+export SLOTGUARD_DATABASE_URL=postgresql+asyncpg://slotguard@localhost:5432/slotguard
+make migrate
+SLOTGUARD_RUN_WORKERS_IN_API=true make run                      # http://localhost:8000
+```
+Ports 5432 and 6379 must be free, so stop the Docker stack first (`docker compose down`), or simply use Docker.
 
----
+### 2.6 Docker stack
+```bash
+cp -n .env.example .env          # once
+docker compose up --build -d     # rebuilds the image with the latest code; keeps the database
+docker compose ps
+```
+The image build compiles the React app in a `node:20` stage and copies it into the Python image. At startup each API copy runs the migrations (under a Postgres advisory lock, so two copies don't clash) and seeds the demo accounts, spaces and bookings.
 
-## Part G: Tag a release
+### 2.7 End-to-end smoke test and k6
+```bash
+make smoke BASE=http://localhost          # same as: .venv/bin/python scripts/smoke_e2e.py --base http://localhost
+```
+It covers health, the SPA routes, public stats, demo logins, roles, booking, the 409 on a double booking, idempotent replay, hold → confirm/release, reschedule, `.ics`, cancel, notification delivery, live strategy switch, maintenance mode, race lab in both arenas, conflict repair and every admin endpoint. It creates one throwaway member, cancels its own bookings and restores admin settings.
 
-1. On GitHub: repo page → **Releases** (right sidebar) → **Create a new release**.
-2. **Choose a tag** → type `v1.0.0` → **Create new tag**.
-3. Title: `v1.0.0: six strategies, measured` (or `v2.0.0` if your CHANGELOG has a 2.0.0 section for the web app). In the description, paste the "v1.0.0" section of `CHANGELOG.md`.
-4. Click **Publish release**.
+A small k6 spike: 50 virtual users fight over one slot. k6 signs in as the demo admin to create its test resources.
+```bash
+for s in naive constraint; do STRATEGY=$s BASE_URL=http://localhost VUS=50 SLOTS=1 k6 run -q bench/k6/spike.js; done
+```
+Result: `[naive] created=1 conflicts=49` and `[constraint] created=1 conflicts=49`, with 0 errors. Over HTTP on a laptop the naive race window rarely opens at this size. The in-process race lab and `make bench-spike` widen it deliberately (see README, "The bug is real without tricks"). On macOS, run `sudo sysctl -w kern.ipc.somaxconn=4096` before a 1,000-user k6 run.
+
+### 2.8 Screenshots for the README
+The images in `docs/images/app-*.png` were taken from the running app with a headless Chromium (Playwright, installed in a temporary folder, not in the project). To refresh one, take a new screenshot yourself (`Cmd + Shift + 4`) at about 1440 × 900 and keep the same file name.
+
+### 2.9 Benchmarks (already in `bench/results/`)
+The committed numbers were measured on this Mac (median of 3 runs). To reproduce them (about 15 minutes, all local and free):
+```bash
+export SLOTGUARD_DATABASE_URL=postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard
+make seed explain bench-spike bench-matrix
+.venv/bin/python -m bench.summarize bench/results/spike.json bench/results/matrix.json
+make audit       # full-table double-booking audit: bookings = 0
+```
+`make seed` adds 5M benchmark rows. They're marked *internal*, so they never appear in the app, and the admin audits stay fast because they scan member spaces plus the 200 most recent race resources. `make audit` is the full-table check.
+
+### Fixes made during this verification
+- The landing-page stats and the conflict center timed out after a 5M-row benchmark seed. The interactive audits are now scoped (see 2.9), and a test covers this.
+- Benchmark resources created by older code showed up as bookable spaces and blocked demo seeding. Migration 0002 now marks them internal, and `POST /resources` always creates internal resources.
+- The in-process notification consumer waited longer than the Redis socket timeout and logged an error every second. Fixed.
+- Badge styling clashed with the logo class, which made the "active" badges huge. Fixed.
 
 ---
 
@@ -266,10 +306,12 @@ Laptop numbers are fine for development, but resume numbers should come from a m
 
 | Symptom | Fix |
 |---|---|
-| `docker compose up` says port 5432/6379/80 is in use | another Postgres/Redis/web server is running. Stop it (`brew services stop postgresql@18 redis`) or change the left-hand port in `docker-compose.yml` (e.g. `"5433:5432"`) |
-| Tests are all "skipped" | the test DB isn't reachable. Check `SLOTGUARD_TEST_DATABASE_URL` and that `slotguard_test` exists |
-| Render logs: `ssl` / `sslmode` error | the URL must use `?ssl=require` (asyncpg), not `?sslmode=require` |
-| Render logs: `prepared statement ... does not exist` | you used Neon's *pooled* URL. Copy the direct one (pooling OFF) |
-| `/readyz` shows `"redis": false` | check `SLOTGUARD_REDIS_URL` starts with `rediss://` for Upstash. The app still works (degraded mode) |
-| `temporal_pk` missing from the strategy list | your Postgres is older than 18; expected |
-| k6 `connection reset by peer` on Mac | `sudo sysctl -w kern.ipc.somaxconn=4096`, or run k6 on the Linux VM |
+| `docker: command not found` | See the PATH line in 1.1 |
+| A port (80, 5432, 6379, 3000, 9090) is in use | Quit the other program (`brew services stop postgresql@18 redis`), or change the left-hand number in `docker-compose.yml`, e.g. `"8080:80"` |
+| The app says "frontend not built" | `make web`, or `docker compose up --build -d` |
+| Tests are all "skipped" | The test database isn't reachable. Check the two `SLOTGUARD_TEST_*` variables and that `slotguard_test` exists |
+| `column ... already exists` in the api logs | Old image: `docker compose up --build -d` |
+| Render log: `ssl`/`sslmode` error | The URL must end in `?ssl=require` (not `sslmode`) |
+| Render log: `prepared statement ... does not exist` | You copied Neon's *pooled* URL. Copy it again with pooling OFF |
+| Render: `/readyz` shows `"redis": false` | Check the Upstash URL starts with `rediss://` (two s) and is the Redis URL, not the REST URL. Also check the Upstash **Usage** tab: if the monthly allowance is used up, Redis stays off until next month. The app still works without Redis (degraded mode) and nothing is billed |
+| GitHub push rejected: "refusing to allow ... workflow" | Your token needs the **workflow** scope (1.3) |

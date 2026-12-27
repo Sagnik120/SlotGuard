@@ -136,10 +136,10 @@ Create a swimlane diagram, 16:9, white background, flat vector style, legible 14
 Title: "SlotGuard web app: one booking, end to end".
 Three horizontal lanes: "Member (React app)", "API (FastAPI)", "PostgreSQL / Redis / Worker".
 
-Member lane, left to right: "Sign in (demo or email + password)" -> "Browse spaces" -> "Pick a 15/30/60-minute slot on the calendar" -> "Hold for 5 min (optional)" -> "Confirm booking" -> "Inbox: 'Booking confirmed'".
-API lane: "JWT auth (bearer token)" -> "Admission gate: rate limit / waiting room (429 Retry-After)" -> "Policy checks: opening hours, max duration, 7-day horizon" -> "Idempotency-Key lookup" -> "Strategy = constraint: one INSERT".
+Member lane, left to right: "Sign in (demo or email + password)" -> "Browse spaces" -> "Pick a 15-, 30- or 60-minute slot on the day grid" -> "Hold for 5 min (optional)" -> "Confirm booking" -> "Notifications: committed -> published -> delivered".
+API lane: "JWT auth (bearer token, HS256)" -> "Admission gate: rate limit / waiting room (429 Retry-After)" -> "Policy checks: opening hours, max duration, no past bookings" -> "Idempotency-Key lookup" -> "Production strategy chosen by the admin at runtime (default: constraint, one INSERT)".
 Data lane: "bookings: EXCLUDE USING gist (no overlap, enforced by the database)" -> "outbox row, same transaction" -> "Worker relays outbox -> Redis stream -> idempotent consumer writes notification".
-Mark one decision diamond at the INSERT: "overlap?" -> yes: "409 SLOT_TAKEN + next free slots shown" (red); no: "201 Created" (green).
+Mark one decision diamond at the INSERT: "overlap?" -> yes: "409 SLOT_TAKEN, the grid refreshes and shows the slot as taken" (red); no: "201 Created" (green).
 Footer: "Admins use the same API under /api/v1/admin: spaces, bookings, conflicts, holds, outbox, audit log, live telemetry, strategy switch, race lab".
 ```
 
@@ -153,7 +153,7 @@ Left: "Browser" -> "Nginx :80 (per-IP rate limit, X-Request-ID)". Nginx serves t
 Middle: "api x2 (FastAPI, 1 worker each, DB pool 20, runs `alembic upgrade head` under a Postgres advisory lock at boot)" and "worker (hold sweeper, outbox relay, consumer, lock sampler)".
 Right: cylinders "PostgreSQL 18 :5432" and "Redis :6379".
 Bottom: "Prometheus :9090 scrapes /metrics" -> "Grafana :3000 (dashboard 'SlotGuard')".
-Side note box: "Production demo: the same image on Render (free), Neon Postgres, Upstash Redis; workers run inside the API process (SLOTGUARD_RUN_WORKERS_IN_API=true)".
+Side note box: "Free live demo: the same image on a Render free web service, Neon Postgres (free) and Upstash (free Redis, rediss:// TLS); workers run inside the API process (SLOTGUARD_RUN_WORKERS_IN_API=true)".
 ```
 
 ## 9. Contention fallback in the constraint strategy → `constraint-fallback.png`
@@ -170,3 +170,48 @@ Decision "result?":
 Footer: "Correctness never depends on this path: the database constraint always has the final say. It only decides how patiently we wait."
 ```
 
+
+## 10. Defence in depth: any strategy, one backstop → `defence-in-depth.png`
+
+```
+Create a layered diagram, 16:9, white background, flat vector style, no 3D, legible 14pt+ labels, colour-blind-safe palette.
+
+Title: "The admin picks the strategy. The database keeps the promise."
+Top: an "Admin console" card with a toggle row of six chips: "Exclusion constraint (default)", "Pessimistic row lock", "Advisory lock", "Optimistic CAS", "SERIALIZABLE", "Naive (demo only)". Caption: "PATCH /api/v1/admin/config -> runtime_config table (audited), picked up by every API replica within 2 s, no restart".
+Middle: a wide box "Application strategy runs its protocol (lock / version check / SSI / nothing)". Arrow down labelled "INSERT into bookings".
+Bottom: a thick base layer "PostgreSQL: EXCLUDE USING gist (resource_id WITH =, during WITH &&) WHERE status IN ('held','confirmed')". Two outcomes from it:
+ - green arrow "no overlap -> 201 Created";
+ - red arrow "overlap the app missed -> 23P01 -> 409 SLOT_TAKEN, counted as 'backstop catch' (metric booking_backstop_catches_total)".
+Right side panel titled "Race lab, 25 contenders, naive strategy":
+ - "Lab arena: bookings_lab (no constraint) -> 20 bookings for one slot, 190 overlapping pairs" in red;
+ - "Production arena: bookings (constraint) -> 1 booking, 0 overlaps, 19 caught by the database" in green.
+Footer: "Correctness never depends on the strategy. The strategy only decides latency, retries and fairness."
+```
+
+## 11. Full-stack architecture: browser to database → `fullstack.png`
+
+```
+Create a component diagram, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+Title: "SlotGuard: one deployable, three audiences".
+Left column "Browser (React 18 + TypeScript, built by Vite)", three stacked boxes:
+ - "Landing page (/): live counters, live race, benchmark matrix (public)";
+ - "Member app (/app): spaces, day slot grid, book / hold / weekly series, reschedule, cancel, .ics, notifications";
+ - "Admin console (/admin): strategy switch, maintenance / waiting room / rate limiter, race lab, live telemetry, conflict center, bookings & holds, spaces, outbox, people & audit log".
+ A small badge on the column: "JWT in the browser; every request carries Authorization: Bearer; writes carry an Idempotency-Key".
+Middle column "FastAPI (async)": boxes "Auth: scrypt passwords, HS256 JWT, member/admin roles", "Product API /api/v1 (spaces, me, bookings, holds)", "Admin API /api/v1/admin", "Engine: 6 strategies + policy checks", "Telemetry: Prometheus registry -> /admin/telemetry". Note: "Serves the built SPA from app/static/dist with a fallback route; unknown /api paths return a JSON 404".
+Right column: cylinders "PostgreSQL 18: bookings (exclusion constraint), bookings_lab, users, runtime_config, audit_log, outbox, notifications" and "Redis: rate-limit buckets, waiting room, availability cache, event stream, contention hotspots".
+Bottom box: "Worker: hold sweeper (SKIP LOCKED), outbox relay -> Redis stream, idempotent consumer -> notifications".
+```
+
+## 12. Conflict repair: first come, first served → `conflict-repair.png`
+
+```
+Create an explanatory diagram, 16:9, white background, flat vector style, legible 14pt+ labels.
+
+Title: "Conflict center: repairing overlaps in the lab table".
+Top: a timeline for one resource, 10:00 to 12:00, with four booking bars stacked: A (10:00-11:00, committed first), B (10:30-11:30, committed second), C (11:00-12:00, committed third), D (10:00-11:00, committed fourth).
+Middle: "Walk live bookings in commit order (created_at, id). Keep a booking if it overlaps none already kept; otherwise cancel it."
+Result row: A kept (green), B cancelled (overlaps A, red), C kept (green: touches A at 11:00 but half-open ranges [10:00, 11:00) and [11:00, 12:00) do not overlap), D cancelled (red).
+Footer: "One transaction, rows locked with FOR UPDATE, written to the audit log. The production table never needs this: its constraint makes overlaps impossible."
+```
