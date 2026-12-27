@@ -4,10 +4,8 @@ import {
   CalendarPlus,
   CheckCircle2,
   Clock,
-  Cpu,
   MapPin,
   Repeat,
-  RotateCcw,
   ShieldCheck,
   Timer,
   Users,
@@ -144,22 +142,6 @@ export default function SpaceDetail() {
     }
   };
 
-  const replay = async () => {
-    if (phase.kind !== 'done' || !phase.hood.idemKey || !phase.hood.body) return;
-    setBusy('replay');
-    try {
-      const path = phase.bookings.length > 1 ? '/api/v1/bookings/batch' : '/api/v1/bookings';
-      const { data, meta: m } = await request<Booking | Booking[]>(path, { body: phase.hood.body, idem: phase.hood.idemKey });
-      const ids = (Array.isArray(data) ? data : [data]).map((b) => b.id);
-      toast('info', m.replayed || m.status === 201 ? `Replayed: still booking #${ids.join(', #')}` : 'Replayed', `HTTP ${m.status}${m.replayed ? ' · Idempotent-Replayed: true' : ''}. No second booking was created.`);
-      setPhase({ ...phase, hood: { ...phase.hood, ...m, action: `${phase.hood.action} (replayed with the same key)` } });
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   if (sched.error && !sched.data)
     return (
       <Content>
@@ -243,7 +225,6 @@ export default function SpaceDetail() {
               onHold={hold}
               onConfirm={confirm}
               onRelease={release}
-              onReplay={replay}
               onReset={() => setPhase({ kind: 'idle' })}
               spaceName={space.name}
               holdTtl={meta?.hold_ttl_s ?? 300}
@@ -252,8 +233,8 @@ export default function SpaceDetail() {
               <div className="row" style={{ marginBottom: 6 }}>
                 <ShieldCheck size={16} color="var(--ok)" /> <b style={{ color: 'var(--text)' }}>Why you can't be double-booked</b>
               </div>
-              Every booking carries an idempotency key, and PostgreSQL refuses any overlapping range for this space. If two people click
-              the same slot in the same millisecond, exactly one gets it and the other sees "just taken".
+              Each time slot can be booked by only one person. If two people pick the same slot at the same moment, one gets it and
+              the other is asked to choose another time.
             </div>
           </aside>
         </div>
@@ -276,7 +257,6 @@ function Panel(p: {
   onHold: () => void;
   onConfirm: () => void;
   onRelease: () => void;
-  onReplay: () => void;
   onReset: () => void;
   spaceName: string;
   holdTtl: number;
@@ -315,7 +295,6 @@ function Panel(p: {
             {expired ? 'Close' : 'Release'}
           </button>
         </div>
-        <Hood hood={phase.hood} />
       </div>
     );
   }
@@ -351,7 +330,6 @@ function Panel(p: {
           <Link className="btn secondary sm" to="/app/bookings">My bookings</Link>
           <button className="btn ghost sm" onClick={p.onReset}>Book another</button>
         </div>
-        <Hood hood={phase.hood} onReplay={p.onReplay} replaying={p.busy === 'replay'} open />
       </div>
     );
   }
@@ -382,7 +360,7 @@ function Panel(p: {
         </label>
         <select id="weeks" className="select input" value={p.weeks} onChange={(e) => p.setWeeks(+e.target.value)}>
           <option value={1}>Does not repeat</option>
-          {[2, 3, 4, 6, 8, 10].map((w) => <option key={w} value={w}>Weekly, {w} weeks (all or nothing)</option>)}
+          {[2, 3, 4, 6, 8, 10].map((w) => <option key={w} value={w}>Weekly, {w} weeks</option>)}
         </select>
       </div>
       <button className="btn primary block lg" onClick={p.onBook} disabled={!has || !!p.busy || p.frozen}>
@@ -398,26 +376,19 @@ function Panel(p: {
 
 function ErrorCallout({ err }: { err: ApiError }) {
   if (err.status === 409) {
-    const caught = err.details?.caught_by === 'database';
     return (
       <div className="callout bad">
         <XCircle size={18} />
         <div className="small">
           <b>Just taken by someone else.</b> Pick another time; the grid has been refreshed.
-          <div className="tiny" style={{ marginTop: 4 }}>
-            {caught
-              ? 'Caught by the database: the exclusion constraint rejected the overlapping range (SQLSTATE 23P01).'
-              : err.details?.strategy
-                ? `Caught by the ${String(err.details.strategy)} strategy before the database had to step in.`
-                : 'The slot overlaps an existing booking.'}
-          </div>
+          <div className="tiny" style={{ marginTop: 4 }}>Someone booked an overlapping time just before you, so nothing was double-booked.</div>
         </div>
       </div>
     );
   }
   const tips: Record<string, string> = {
     VALIDATION_FAILED: 'This space has booking rules.',
-    TOO_BUSY: 'The system is shedding load. Your request was retried with the same idempotency key.',
+    TOO_BUSY: 'Lots of people are booking right now. Please try again in a moment.',
     UNAVAILABLE: 'Bookings are paused for maintenance.',
     HOLD_EXPIRED: 'The hold ran out before confirmation.',
   };
@@ -429,30 +400,6 @@ function ErrorCallout({ err }: { err: ApiError }) {
         {tips[err.code] && <div className="tiny" style={{ marginTop: 3 }}>{tips[err.code]}</div>}
       </div>
     </div>
-  );
-}
-
-function Hood({ hood, onReplay, replaying, open }: { hood: Hood; onReplay?: () => void; replaying?: boolean; open?: boolean }) {
-  return (
-    <details className="under-hood" open={open}>
-      <summary>
-        <Cpu size={14} /> Under the hood
-      </summary>
-      <dl className="kv small" style={{ marginTop: 10 }}>
-        <dt>Request</dt><dd className="mono">{hood.action}</dd>
-        <dt>Response</dt><dd>HTTP {hood.status} in {hood.ms} ms{hood.attempts > 1 ? ` · ${hood.attempts} attempts` : ''}</dd>
-        {hood.strategy && (<><dt>Strategy</dt><dd>{pretty(hood.strategy)} <span className="faint">on {hood.table}</span></dd></>)}
-        {hood.retries ? (<><dt>Retries</dt><dd>{hood.retries} (inside the strategy)</dd></>) : null}
-        {hood.idemKey && (<><dt>Idempotency</dt><dd className="mono tiny">{hood.idemKey}</dd></>)}
-        {hood.replayed && (<><dt>Replayed</dt><dd>yes · original booking returned</dd></>)}
-        {hood.requestId && (<><dt>Request id</dt><dd className="mono tiny">{hood.requestId}</dd></>)}
-      </dl>
-      {onReplay && hood.idemKey && (
-        <button className="btn secondary sm" style={{ marginTop: 10 }} onClick={onReplay} disabled={replaying}>
-          {replaying ? <Spinner /> : <RotateCcw size={14} />} Send it again (same key)
-        </button>
-      )}
-    </details>
   );
 }
 

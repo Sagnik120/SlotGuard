@@ -53,7 +53,7 @@ export default function MyBookings() {
     <Content>
       <PageHead
         title="My bookings"
-        sub="Reschedule moves a booking in one atomic step: if the new time is taken, nothing changes."
+        sub="Your upcoming and past bookings. Moving a booking is safe: if the new time is taken, your original booking stays as it is."
         actions={<Link to="/app/spaces" className="btn primary"><CalendarClock size={16} /> New booking</Link>}
       />
       <div className="row between wrap" style={{ marginBottom: 16 }}>
@@ -148,7 +148,7 @@ export default function MyBookings() {
             </>
           }
         >
-          <p className="muted">The slot is released immediately and a <code>booking.cancelled</code> event goes through the outbox. Cancelling twice is harmless.</p>
+          <p className="muted">The slot is released immediately so someone else can book it.</p>
         </Modal>
       )}
     </Content>
