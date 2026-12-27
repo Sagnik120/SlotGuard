@@ -12,6 +12,8 @@
 
 > **The invariant:** no two live bookings for the same resource may overlap, **enforced by PostgreSQL, not by application code.**
 
+**Live demo:** [slotguard-9paq.onrender.com](https://slotguard-9paq.onrender.com) (one-click demo accounts; the first load can take up to a minute while the free server wakes up)
+
 [Quick start](#quick-start) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [The app](#the-app) · [Design doc](DESIGN.md) · [ADRs](docs/adr/)
 
 ![SlotGuard landing page](docs/images/app-landing.png)
