@@ -1,16 +1,19 @@
 # SlotGuard
 
-**A contention-safe reservation engine for scarce shared resources (GPU nodes, proctored exam seats, lab benches) that measures which concurrency-control strategy wins under which load.**
+**A full-stack booking app for scarce shared spaces (meeting rooms, desks, GPU nodes, lab benches, exam seats), built on a contention-safe reservation engine that measures which concurrency-control strategy wins under which load.**
 
 [![ci](https://github.com/Sagnik120/SlotGuard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sagnik120/SlotGuard/actions/workflows/ci.yml)
-![tests](https://img.shields.io/badge/tests-177%20(60%20unit%20·%2091%20integration%20·%2023%20concurrency%20·%203%20property)-brightgreen)
+![tests](https://img.shields.io/badge/tests-178%20(60%20unit%20·%2092%20integration%20·%2023%20concurrency%20·%203%20property)-brightgreen)
 ![coverage](https://img.shields.io/badge/coverage-90%25-brightgreen)
 ![postgres](https://img.shields.io/badge/PostgreSQL-18-336791)
 ![python](https://img.shields.io/badge/python-3.12-blue)
+![react](https://img.shields.io/badge/React-18%20%2B%20TypeScript-61dafb)
 
 > **The invariant.** No two live bookings for the same resource may overlap, **enforced by PostgreSQL, not by application code.**
 
-**Run it in one command:** [`docker compose up`](#quick-start) → race-lab demo at `/`, Swagger at `/docs`, Grafana at `:3000` · [Design](DESIGN.md) · [ADRs](docs/adr/) · [Benchmarks](#benchmarks) · [Interview notes](docs/INTERVIEW_PREP.md)
+**Run it in one command:** [`docker compose up`](#quick-start) → the web app at `http://localhost` (one-click demo accounts), Swagger at `/docs`, Grafana at `:3000` · [What to check](docs/WHAT_TO_CHECK.md) · [Design](DESIGN.md) · [ADRs](docs/adr/) · [Benchmarks](#benchmarks) · [Interview notes](docs/INTERVIEW_PREP.md)
+
+![SlotGuard landing page](docs/images/app-landing.png)
 
 ---
 
@@ -155,6 +158,14 @@ SlotGuard is a full-stack booking product built on that engine: a React + TypeSc
 - `demo@slotguard.dev`: member
 - `admin@slotguard.dev`: admin
 
+| | |
+|---|---|
+| ![live race on the landing page](docs/images/app-landing-race.png) **Landing: the live race.** The same naive code, 25 contenders, one slot: 20 bookings and 190 overlaps without the constraint; 1 booking and 0 overlaps with it | ![member booking page](docs/images/app-member-book.png) **Member: book a space.** Day grid in the site time zone; book, hold for 5 min, or a weekly series. "Under the hood" shows the strategy, retries and idempotency key |
+| ![admin strategy switch](docs/images/app-admin-strategies.png) **Admin: strategy & switches.** Make any strategy serve production, live; maintenance mode, waiting room, rate limiter, hold length | ![admin race lab](docs/images/app-admin-race-lab.png) **Admin: race lab.** Every strategy raced on the unguarded lab table; only naive double-books |
+| ![conflict center](docs/images/app-admin-conflicts.png) **Admin: conflict center.** Find overlapping pairs with the audit self-join; repair them first-come-first-served in one transaction | ![performance](docs/images/app-admin-performance.png) **Admin: performance.** Live p50/p95/p99 per strategy, backstop catches, routes, pool and outbox, next to the committed benchmark matrix |
+
+More screenshots: [dashboard](docs/images/app-member-dashboard.png) · [spaces](docs/images/app-member-spaces.png) · [my bookings](docs/images/app-member-bookings.png) · [admin overview](docs/images/app-admin-overview.png). A step-by-step tour with expected results is in **[docs/WHAT_TO_CHECK.md](docs/WHAT_TO_CHECK.md)**.
+
 Auth uses scrypt-hashed passwords and HS256 JWTs. `X-User-Id` is accepted only when `SLOTGUARD_ALLOW_USER_HEADER=true` (benchmark mode). Member bookings always land in the `bookings` table, so whichever strategy the admin picks, the exclusion constraint is the final backstop. The race lab writes to `bookings_lab`, which has no constraint, so you can watch naive code double-book.
 
 ## Quick start
@@ -187,8 +198,9 @@ curl -s localhost:8000/api/v1/spaces -H "Authorization: Bearer $TOKEN"
 ## Tests
 
 ```bash
-make test        # 177 tests: 60 unit · 91 integration · 23 concurrency · 3 property (Hypothesis) · 90% line coverage
+make test        # 178 tests: 60 unit · 92 integration · 23 concurrency · 3 property (Hypothesis) · 90% line coverage
 make web-test    # frontend: typecheck + 11 Vitest tests
+make smoke BASE=http://localhost   # 51 end-to-end checks against a running app (local, Docker or a live URL)
 ```
 
 The integration, concurrency and property tests run against **real PostgreSQL 18 and Redis**, and the schema is built by the **real Alembic migration**. CI runs every suite on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)). The race harness is deterministic. Contenders park on an `asyncio.Event` barrier and are released together. `naive` gets a widened check→insert window so its failure never flakes, and correct strategies are tested without one. The isolation tests interleave two transactions' statements by hand, so they never depend on timing.
@@ -200,18 +212,23 @@ app/
   strategies/      naive · pessimistic · optimistic · constraint · serializable · temporal_pk
   services/        booking · holds · availability · admission · pools · lab · redis_client
   workers/         outbox relay + consumer, sweeper, lock sampler (runner.py)
-  api/v1/          routes + schemas; deps.py = identity, idempotency key, strategy, admission
+  services/        + users · catalog · runtime (live config) · admin · telemetry
+  api/v1/          routes (engine) · product.py (auth, spaces, me) · admin.py; deps.py = identity, roles, strategy, admission
   db/              engine (bounded pool), sql helpers (SQLSTATE mapping, audit)
-migrations/        Alembic (btree_gist, EXCLUDE, PG18 temporal PK, outbox, seat pools)
+  security.py      scrypt passwords, HS256 JWT · policy.py: hours, max length, slot grid · demo.py: demo data
+  static/dist/     built SPA (generated by `make web`, not committed)
+web/               React 18 + TypeScript + Vite: pages/ (landing, auth, app/, admin/), components/, lib/
+scripts/           smoke_e2e.py: end-to-end check of a running deployment
+migrations/        Alembic (btree_gist, EXCLUDE, PG18 temporal PK, outbox, seat pools; 0002 product schema)
 tests/             unit · integration · concurrency · property
 bench/             race_bench.py · seed.py · explain.py · write_amplification.py · k6/ · audit.sql · results/
 deploy/            nginx · prometheus · grafana (provisioned dashboard)
-docs/              adr/ · SETUP_GUIDE.md · DIAGRAM_PROMPTS.md · INTERVIEW_PREP.md · images/
+docs/              adr/ · SETUP_GUIDE.md · WHAT_TO_CHECK.md · DIAGRAM_PROMPTS.md · INTERVIEW_PREP.md · images/
 ```
 
 ## Limitations
 
-`X-User-Id` stands in for real auth. `temporal_pk` can't soft-cancel. The waiting room isn't bot-resistant. The numbers above come from one laptop. See [DESIGN.md §11](DESIGN.md#11-known-limitations) and the [scaling plan](DESIGN.md#12-scaling-plan).
+Accounts are local (no OIDC, password reset or email). The UI polls instead of streaming. `temporal_pk` can't soft-cancel. The waiting room isn't bot-resistant. The numbers above come from one laptop. See [DESIGN.md §11](DESIGN.md#11-known-limitations) and the [scaling plan](DESIGN.md#12-scaling-plan).
 
 ## License
 

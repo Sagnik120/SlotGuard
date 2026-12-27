@@ -6,8 +6,12 @@
 - Production strategy selectable at runtime (`runtime_config`, audited); every app-level strategy is backstopped by the exclusion constraint, with backstop catches measured.
 - Booking policy (opening hours, max duration, no past bookings), slot grids, atomic reschedule, titles, `.ics` export, notification inbox.
 - Admin: live telemetry from Prometheus, conflict audit and first-come-first-served repair, contention hotspots, holds/outbox/dead-letter tools, spaces editor, users, audit log, booking freeze, waiting-room toggle.
-- Migration 0002 (product schema); 177 backend tests plus vitest frontend tests; CI frontend job; Docker image builds the SPA.
+- Migration 0002 (product schema); vitest frontend tests; CI frontend job; Docker image builds the SPA.
 - Fix: the in-API stream consumer blocked longer than the Redis socket timeout.
+- Interactive overlap audits (landing page, admin overview, conflict center) scan member spaces plus the 200 most recent race resources, so they answer in milliseconds after a 5M-row seed; `make audit` remains the full-table proof. Covered by a regression test.
+- `POST /resources` (engine/benchmark API) creates internal resources; migration 0002 marks pre-existing benchmark resources internal so they never appear in the catalog.
+- `scripts/smoke_e2e.py` / `make smoke`: 51 end-to-end checks against any running deployment. New docs: `docs/WHAT_TO_CHECK.md` (click-by-click checklist), a two-part `docs/SETUP_GUIDE.md`, ADR 0005, app screenshots in `docs/images/`.
+- 178 backend tests.
 
 ## v1.0.0
 - Six booking strategies behind one interface: naive (control), pessimistic (row / advisory), optimistic CAS, GiST exclusion constraint, SERIALIZABLE, PG18 temporal PK.

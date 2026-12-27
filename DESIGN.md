@@ -15,6 +15,7 @@
 10. [Caching](#10-caching)
 11. [Known limitations](#11-known-limitations)
 12. [Scaling plan](#12-scaling-plan)
+13. [The product layer: app, auth, runtime control](#13-the-product-layer-app-auth-runtime-control)
 
 ---
 
@@ -25,11 +26,12 @@
 - Compare six concurrency-control strategies **on the same workload, through the same interface**, and publish the numbers.
 - Stay fast and *fair* during a registration-opening burst (1,000 clients hitting 50 slots at once).
 - Exercise production patterns end to end: idempotency keys, backpressure, a transactional outbox, observability.
+- Ship it as a usable product: members book real spaces through a web app, and admins operate the engine (switch strategies, repair conflicts, watch latency) without a deploy. See §13.
 
 **Non-goals**
-- A pretty booking UI. Swagger plus one demo page is enough; the product is the concurrency study.
-- Real authentication. `X-User-Id` stands in for a verified JWT `sub` claim, and everything is scoped by it.
-- Payments, multi-tenant billing, calendars/recurrence.
+- Federated identity. Accounts are local (scrypt + HS256 JWT); an OIDC provider would sit in front in a real company.
+- Payments, billing, multi-tenant organisations, email/SMS delivery (the outbox consumer is the hook for it).
+- Arbitrary recurrence rules. Only weekly series of up to 10 weeks, booked all-or-nothing.
 
 ## 2. The invariant
 
@@ -192,7 +194,11 @@ Availability is cached per `(resource, UTC day)` with a **per-resource generatio
 
 ## 11. Known limitations
 
-- `X-User-Id` is not authentication. A real deployment validates a JWT at the gateway.
+- Accounts are local. There is no password reset, email verification or OIDC. The role lives in the token, so a role change applies at the next sign-in (tokens last 12 h; there is no revocation list).
+- `X-User-Id` (benchmark mode, `SLOTGUARD_ALLOW_USER_HEADER`) bypasses authentication. It is off by default and must stay off on any public URL.
+- Interactive audits (landing page, admin console) scan member spaces plus the 200 most recent race resources, so they stay fast after a 5M-row seed. The full-table proof is `make audit`.
+- The SPA polls (slot grid every 15 s, telemetry every 3 s) instead of using server-sent events. A slot can look free for up to 15 s; booking it then returns a clean 409.
+- Live telemetry in the admin console is per API process. With two replicas behind Nginx, consecutive refreshes can differ; Grafana aggregates them.
 - `temporal_pk` cannot soft-cancel (PKs cannot be partial). Cancel deletes the row.
 - The waiting room is FIFO per event and does not resist bots (no proof-of-work or CAPTCHA). Tickets live in Redis, so a Redis flush loses queue positions (bookings are unaffected).
 - Prometheus counters are per process; the Compose file runs one Uvicorn process per replica on purpose.
@@ -205,6 +211,38 @@ Availability is cached per `(resource, UTC day)` with a **per-resource generatio
 3. **Read replica** for availability reads (replica lag ≤ cache TTL is acceptable for *browsing*). The booking path always hits the primary, where the constraint lives.
 4. **Partition `bookings` by time range** (monthly). The exclusion constraint must include the partition key, so the partition key must be derived from `during`, and a booking must not straddle partitions (cap duration, or split).
 5. **Shard by tenant or region** (`resource_id → shard`). The invariant is per resource, so it never needs a cross-shard transaction. Global concerns that stay global: user identity, idempotency-key namespace (prefix with shard), and the waiting room per event.
+
+## 13. The product layer: app, auth, runtime control
+
+```mermaid
+flowchart LR
+  subgraph SPA["React SPA (served by FastAPI from app/static/dist)"]
+    L[Landing<br/>live race, counters, matrix]
+    M[Member app<br/>spaces, slot grid, book/hold/series,<br/>reschedule, .ics, notifications]
+    AD[Admin console<br/>strategy switch, switches, race lab,<br/>telemetry, conflicts, outbox, audit]
+  end
+  SPA -- "Bearer JWT, Idempotency-Key" --> API[FastAPI /api/v1]
+  API --> AU[Auth<br/>scrypt + HS256 JWT, roles]
+  API --> RC[Runtime config<br/>DB row, 2 s cache per process]
+  API --> PO[Policy<br/>hours, max length, no past]
+  API --> ST[Production strategy<br/>chosen at runtime]
+  ST --> BK[(bookings<br/>EXCLUDE USING gist)]
+  AD -. race lab .-> LAB[(bookings_lab<br/>no constraint)]
+```
+
+**Defence in depth.** Member bookings always go to `bookings`. The admin can make any strategy serve production, naive included, and the exclusion constraint remains the final arbiter: if an app-level protocol lets a race through, the INSERT fails with `23P01`, the API returns `409 SLOT_TAKEN` with `caught_by: "database"`, and `booking_backstop_catches_total{strategy}` counts it. The race lab's two arenas make this visible: the same naive code double-books on `bookings_lab` and is stopped on `bookings`.
+
+**Runtime config, not environment variables.** `production_strategy`, `rate_limit_enabled`, `waiting_room_enabled`, `bookings_frozen` and `hold_ttl_s` live in a `runtime_config` row, validated against a whitelist, with every change written to `audit_log` (actor, from → to). Each process caches the row for 2 s. Rejected alternative: Redis pub/sub invalidation. It's faster, but a missed message leaves a replica wrong indefinitely, while a 2 s TTL is self-healing, and a brief strategy mismatch between replicas is harmless because both are backstopped.
+
+**Auth.** `hashlib.scrypt` passwords (per-user salt, constant-time compare), HS256 JWTs whose decoder refuses any other `alg`, and a Redis counter of failed logins per email (429 after 10). Roles are `member` and `admin`; admin routes check the signed role claim, and an admin cannot demote themselves.
+
+**Booking policy.** Spaces carry opening hours (minutes in the site time zone, Asia/Kolkata), a maximum booking length and a slot size. `policy.violations()` rejects bookings outside hours, over the maximum, or in the past, before any strategy runs (`422` with the reason). Internal resources (race lab, benchmarks) skip the policy and never appear in the catalog.
+
+**Reschedule is one statement.** `UPDATE bookings SET during = :new` on a row locked by the owner. The constraint checks the new range, so the move is atomic: either it happens or nothing changes. Cancel-then-create would open a window in which the old slot is lost.
+
+**Serving.** One deployable: Vite builds into `app/static/dist`, FastAPI serves those files and falls back to `index.html` for client routes, and unknown `/api/*` paths still return the JSON error envelope. The Docker image builds the SPA in a `node:20` stage. Same origin, so no CORS and a single free-tier service.
+
+**Verification.** 178 backend tests (including the product and admin flows), Vitest for slot selection, the API client and time-zone formatting, and `scripts/smoke_e2e.py`: 51 end-to-end checks against any running deployment.
 
 ## Addendum: deadlock/lock-timeout fallback (found in Docker, Dec 2026)
 
