@@ -27,6 +27,7 @@ interface ConflictData {
   table: string;
   total_pairs: number | null;
   resources_affected: number;
+  scope?: string;
   pairs: Pair[];
   hotspots: { resource_id: number; name: string; conflicts: number }[];
 }
@@ -137,6 +138,7 @@ export default function Conflicts() {
             <b style={{ color: 'var(--text)' }}>How "resolve all" decides</b>
             <span>For each resource, live bookings are walked in commit order (<code>created_at, id</code>). A booking is kept if it overlaps none already kept, otherwise it is cancelled. That is the fair rule: whoever committed first keeps the slot.</span>
             <span>Everything runs in one transaction with <code>FOR UPDATE</code> row locks, and the result is written to the audit log.</span>
+            {d?.scope && <span>Scanned: {d.scope}, so the page stays fast after a 5M-row benchmark seed. The full-table audit is <code>make audit</code>.</span>}
           </div>
         </div>
       </div>
