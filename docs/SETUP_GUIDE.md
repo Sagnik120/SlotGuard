@@ -2,19 +2,19 @@
 
 This guide has two parts:
 
-- **Part 1: what you do yourself.** Work in your browser and with your own accounts, in this order: **set everything up first** (GitHub, diagram, live demo), **then check everything** (locally and on the live link), then publish the release. Each step is written for a first-time user.
+- **Part 1: what you do yourself.** Work in your browser and with your own accounts, in this order: **set everything up first** (GitHub, diagrams, live demo), **then check everything** on the live link (and on your Mac too, once Docker works), then publish the release. Each step is written for a first-time user.
 - **Part 2: what was already run for you.** Every terminal command (install, migrate, test, build, Docker, load test, screenshots), with the exact commands and the results from the last run, so you can re-run any of them.
 
 > **No payments.** Everything here uses free plans: Docker Desktop (personal use), GitHub (public repo + Actions), and for the live demo Neon, Upstash and Render. None of them can bill you unless you add a card and upgrade. **If any website asks for a credit card, stop and skip that step.** The app itself never calls a paid or third-party API.
 
 | Part | Step | Time | Required? |
 |---|---|---|---|
-| 1 | 1.1 Check Docker Desktop is running | 2 min | yes |
-| 1 | 1.2 Put the code on GitHub and turn on CI | 20 min | yes |
-| 1 | 1.3 Give me your architecture diagram | 2 min | your choice |
+| 1 | 1.1 Check Docker Desktop is running | 2 min | **optional, skip for now** |
+| 1 | 1.2 Put the code on GitHub and turn on CI | 20 min | ✅ done |
+| 1 | 1.3 Diagrams | — | ✅ done (8 diagrams in README and DESIGN.md) |
 | 1 | 1.4 Make the GitHub page look finished | 5 min | yes |
 | 1 | 1.5 Free live demo (Neon + Upstash + Render) | 40 min | yes (you chose to) |
-| 1 | 1.6 Check everything with WHAT_TO_CHECK.md | 40–50 min | yes |
+| 1 | 1.6 Check everything with WHAT_TO_CHECK.md (on the live link) | 40 min | yes |
 | 1 | 1.7 Publish a release | 5 min | yes, last |
 | 2 | 2.1–2.9 Commands that were run, with results | already done | re-run any time |
 
@@ -22,11 +22,27 @@ This guide has two parts:
 
 # Part 1: what you do
 
-## 1.1 Check Docker Desktop is running
+## 1.1 Check Docker Desktop is running (optional: skip it if Docker won't open)
 
-Docker Desktop is already installed on this Mac, and the SlotGuard stack was rebuilt with the latest code (Part 2, step 2.6).
+**Short of time, or Docker won't open? Skip this step.** Nothing else in Part 1 needs Docker on your Mac:
+- Render builds the Docker image on its own servers for the live demo (step 1.5).
+- GitHub Actions builds it on every push (the **docker** job in CI). Your green CI run already proves the image builds.
+- You can do all the app checks (step 1.6) on the live link instead of <http://localhost>.
+- All the Docker results in Part 2 (step 2.6) were already run and passed.
 
-Docker Desktop is already installed on this Mac, and the SlotGuard stack was rebuilt with the latest code (Part 2, step 2.6).
+Docker is only needed to run the full local stack (two API copies behind Nginx, plus Prometheus and Grafana dashboards). Come back to this when you have time.
+
+<details>
+<summary>If you want to try fixing Docker later</summary>
+
+1. Quit Docker completely: click the whale in the menu bar → **Quit Docker Desktop**. If there's no whale, open **Activity Monitor**, search `Docker`, select each Docker process and click **✕ → Force Quit**.
+2. Open **Applications → Docker** again and wait 1–2 minutes. The first start after a macOS update can be slow.
+3. Still nothing? Restart the Mac and try once more.
+4. Still nothing? Download the latest Docker Desktop for **Apple silicon** or **Intel** (Apple menu → **About This Mac** shows which) from <https://www.docker.com/products/docker-desktop/>, drag it into Applications and replace the old one. It's free for personal use; skip any sign-in prompt.
+
+</details>
+
+Once Docker opens:
 
 1. Look at the top menu bar for the **whale icon**. If it's missing, open **Applications → Docker** and wait until the whale stops animating.
 2. Open **Terminal** (`Cmd + Space`, type `Terminal`, press Enter) and paste:
@@ -42,7 +58,7 @@ If Terminal says `docker: command not found`, run this once, then retry:
 echo 'export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
-## 1.2 Put the code on GitHub and turn on CI
+## 1.2 Put the code on GitHub and turn on CI ✅ (done)
 
 ### Create the repository (browser)
 1. Go to <https://github.com> and sign in as **Sagnik120**.
@@ -83,26 +99,39 @@ If Git asks for a password, it wants a **Personal Access Token**, not your GitHu
 
 If a job is red, click it, open the failing step and read the last 30 lines. GitHub Actions is free for public repositories.
 
-## 1.3 Give me your architecture diagram
+## 1.3 Make 7 diagrams in Gemini and send them to me ✅ (done: 8 diagrams are now in README.md and DESIGN.md)
 
-The README and DESIGN.md already contain Mermaid diagrams, which GitHub draws automatically, so this step is optional.
+[DIAGRAM_PROMPTS.md](DIAGRAM_PROMPTS.md) starts with a **main set of 7 prompts**, chosen so that each diagram shows a different strength of the project. In README order, they tell the story an interviewer follows: the product → the bug → the engine → the trade-offs → the safety net → the hard edge cases → reliable events. The 5 "Extras" at the bottom are optional.
 
-1. Make or export your diagram as a **PNG** (about 1600 px wide is ideal).
-2. Save it anywhere on your Mac, for example on the Desktop as `architecture.png`.
-3. Send me the file path in the chat (for example: *"diagram is at ~/Desktop/architecture.png"*). I will copy it to `docs/images/architecture.png`, add it under **## Architecture** in README.md and check that the link works.
-4. Push the change yourself:
-   ```bash
-   git add docs/images/architecture.png README.md && git commit -m "docs: architecture diagram" && git push
-   ```
+| # | Save as | Goes in the README under | What it shows off |
+|---|---|---|---|
+| 1 | `fullstack.png` | Architecture (top) | The whole product: React app, FastAPI, engine, PostgreSQL, Redis, workers, live-demo hosts |
+| 2 | `race-before-after.png` | The bug is real without tricks | Why naive check-then-insert double-books, and how the exclusion constraint prevents it |
+| 3 | `architecture.png` | Architecture | Inside the engine: Nginx, 2 API replicas, admission control, strategies, outbox, workers, Prometheus/Grafana |
+| 4 | `strategies.png` | Benchmarks | Six concurrency strategies compared: mechanism, who waits, failure mode, measured cost |
+| 5 | `defence-in-depth.png` | The app | Strategy switchable live by the admin; the database constraint as the final guard; race-lab proof |
+| 6 | `hold-lifecycle.png` | Failure modes | Hold → confirm racing the expiry sweeper, made safe by row locks and SKIP LOCKED |
+| 7 | `outbox.png` | What else is inside | Transactional outbox → Redis stream → idempotent consumer (no lost or duplicate notifications) |
 
-If you want ideas for what to draw, [DIAGRAM_PROMPTS.md](DIAGRAM_PROMPTS.md) lists what each diagram should show.
+**For each prompt (3–5 minutes each):**
+1. Open <https://gemini.google.com> (the free chat; no API key, nothing to pay). Start a **new chat** for each diagram, so the previous one doesn't influence it.
+2. Open [DIAGRAM_PROMPTS.md](DIAGRAM_PROMPTS.md), copy the prompt's text from inside its grey box, paste it into Gemini and send.
+3. **Check every label against the prompt** (numbers, SQL words, error codes like `23P01`). If one is wrong, reply *"fix the label X to Y"*. A wrong label is worse than no diagram.
+4. Download the image and save it in one folder, for example `~/Desktop/slotguard-diagrams/`, with the exact file name from the table.
+5. If Gemini keeps garbling text, ask *"give me this diagram as Mermaid code"*, paste it into <https://mermaid.live>, and use **Actions → PNG** to download it.
 
+**Then:** send me the folder path in the chat. I'll copy the images into `docs/images/`, put each one in its README section (plus DESIGN.md where it fits), and check that every link works. Then push the change yourself:
+```bash
+git add docs/images/*.png README.md DESIGN.md && git commit -m "docs: architecture and design diagrams" && git push
+```
+
+Out of time? Make them in table order and send whatever you have. The first 4 carry the most weight.
 
 ## 1.4 Make the GitHub page look finished
 1. On the repo page, click the ⚙️ gear next to **About** (right side).
 2. **Topics:** add `postgresql`, `concurrency`, `fastapi`, `react`, `typescript`, `redis`, `system-design`, `benchmarking`, `full-stack`. Click **Save changes**.
 3. Pin it: open your GitHub profile → **Customize your pins** → tick **SlotGuard** → **Save pins**.
-4. Scroll the README on GitHub and check that the app screenshots (`docs/images/app-*.png`, captured in Part 2, step 2.8) display. (Do this after step 1.3, once your diagram is in.)
+4. Scroll the README on GitHub and check that the app screenshots (`docs/images/app-*.png`, captured in Part 2, step 2.8) display. (Do this after step 1.3, once your diagrams are in.)
 
 ## 1.5 Free live demo (Neon + Upstash + Render, no credit card)
 This gives you a public link such as `https://slotguard-xxxx.onrender.com`. Do it after the code is on GitHub (step 1.2), because Render builds from your repository.
@@ -115,14 +144,16 @@ It uses three free plans. None of them bills you unless you add a card and upgra
 | **Upstash** (Redis) | A monthly command allowance (about 500,000 commands at the time of writing) and 256 MB | Upstash stops serving requests until the month resets. No bill |
 | **Render Web Service** | 750 instance-hours a month; sleeps after 15 min without visitors | The service stops until next month. No bill |
 
-### Read this first: how SlotGuard uses your Upstash allowance
+### Read this first: what Upstash's monthly limit means for you
 
-On the free demo, the background workers run inside the web process (`SLOTGUARD_RUN_WORKERS_IN_API=true`). While the service is **awake**, the notification worker checks Redis about 4 times a second, roughly **8 commands a second, or about 29,000 an hour**. While Render has the service **asleep**, it uses nothing.
+This is a **showcase demo** that someone opens once in a while, not a service people rely on. For that use, the free Upstash plan is fine. You also get to list Postgres (Neon), Redis (Upstash) and Render on your resume and in the README.
 
-- One visit keeps the service awake for about 15–20 minutes, so it costs about **8,000–10,000 commands**. The allowance covers roughly **50 visits a month** (about 17 awake hours).
-- If the allowance runs out, **you are still not charged.** Upstash refuses commands, and SlotGuard switches to its built-in degraded mode: booking, the double-booking guarantee and the admin pages keep working from Postgres. Only caching, rate limiting and new notifications pause until the next month.
-- So: **don't keep the live tab open all day**, never run load tests (k6) against it, and run the smoke script against the live link only a few times.
-- Do **not** set `SLOTGUARD_RUN_WORKERS_IN_API=false` to save commands. Without the workers, expired holds are never released, so a slot someone held and abandoned stays blocked.
+- **Usage:** while the service is awake, the background workers use about 29,000 Redis commands an hour. While it's asleep (after 15 minutes without visitors), they use nothing. One visit costs about 8,000–10,000 commands, so the free allowance covers roughly **50 visits a month**. A full 40-minute check (step 1.6) costs about 20,000.
+- **If the limit is reached, the app keeps working. Visitors can still see and use everything:** the landing page and its live race, sign-in, browsing spaces, booking, the double-booking guarantee and all admin pages. They run on Postgres. SlotGuard notices Redis is gone and switches to its built-in **degraded mode**. A circuit breaker stops it waiting on Redis, so the pages stay fast.
+- **Only these pause until the month resets:** availability caching (pages read straight from Postgres instead), rate limiting and the waiting room (requests are let through), and new notifications (each event stays in the Postgres outbox; if it gives up after 5 tries, an admin can replay it from **Admin → Event outbox** once Redis is back). The admin **Overview** shows *Redis: down: degraded mode*, which is itself a nice thing to show in an interview.
+- **No charge, ever,** as long as you don't add a card and upgrade.
+- Leave `SLOTGUARD_RUN_WORKERS_IN_API=true`. Setting it to `false` saves commands, but then expired holds are never released, so abandoned held slots would stay blocked.
+- Never run k6 or other load tests against the live link.
 
 ### A. Neon (database)
 1. Go to <https://neon.tech> → **Sign up** → **Continue with GitHub**. Do not add a payment method.
@@ -179,7 +210,9 @@ On the free demo, the background workers run inside the web process (`SLOTGUARD_
 
 ## 1.6 Check everything
 
-Now that everything is set up, open **[WHAT_TO_CHECK.md](WHAT_TO_CHECK.md)** and follow it from top to bottom, first on your Mac at <http://localhost>, then the short live-demo section on your `onrender.com` link. It's a click-by-click tour of the landing page, sign-in, booking, the two-window double-booking test and every admin page, and it says what you should see at each step.
+Now that everything is set up, open **[WHAT_TO_CHECK.md](WHAT_TO_CHECK.md)**. Since Docker isn't working yet, do it **on your live link**: wherever it says `http://localhost`, use `https://YOUR-URL.onrender.com` instead. The guide explains exactly which sections to do. It's a click-by-click tour of the landing page, sign-in, booking, the two-window double-booking test and every admin page, and it says what you should see at each step.
+
+Open the link a minute early: the first visit after a quiet spell takes 30–60 seconds while the free service wakes up.
 
 Demo accounts (one-click buttons on the sign-in page):
 

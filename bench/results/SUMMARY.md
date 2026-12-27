@@ -33,5 +33,5 @@
 | 100 | 148.75 ms · 5064.6 · 0 | 173.03 ms · 3958.7 · 405 | 104.89 ms · 5425.8 · 0 | 302.25 ms · 2172.9 · 4126 | 75.8 ms · 6947.5 · 0 |
 | 1,000 | 102.73 ms · 5286.9 · 0 | 121.32 ms · 4553.4 · 44 | 103.39 ms · 5433.2 · 0 | 318.88 ms · 2113.9 · 4231 | 75.72 ms · 7107.9 · 0 | 
 
-charts -> /Users/shrustijain/Documents/Off Campus Placement/SlotGuard/docs/images/matrix_p95.svg, matrix_goodput.svg
+charts -> docs/images/matrix_p95.svg, matrix_goodput.svg
 
