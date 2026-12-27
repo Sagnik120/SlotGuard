@@ -195,3 +195,30 @@ async def test_demo_reset_regenerates_bookings(client, engine):
         before = (await conn.execute(text("SELECT count(*) FROM bookings"))).scalar_one()
     out = (await client.post("/api/v1/admin/demo/reset", headers=ADMIN)).json()
     assert out["deleted"] == before and out["bookings_created"] > 0
+
+
+async def test_interactive_audit_is_scoped_but_bench_audit_is_not(client, engine):
+    """The console audit skips old benchmark resources (so it stays fast on 5M rows); bench/audit.sql does not."""
+    from app.db.sql import AUDIT_SCOPES, RECENT_RESOURCES
+
+    async with engine.begin() as conn:
+        old = (
+            await conn.execute(text("INSERT INTO resources (kind, name, internal) VALUES ('gpu', 'seed-old', true) RETURNING id"))
+        ).scalar_one()
+        for i in range(2):  # an overlapping pair on an old internal resource, straight into the lab table
+            await conn.execute(
+                text(
+                    "INSERT INTO bookings_lab (resource_id, user_id, during, status, idem_key, request_hash) "
+                    "VALUES (:r, :u, tstzrange('2031-01-01 10:00+00', '2031-01-01 11:00+00'), 'confirmed', :k, 'h')"
+                ),
+                {"r": old, "u": 900_000_100 + i, "k": f"old-{i}"},
+            )
+        await conn.execute(
+            text("INSERT INTO resources (kind, name, internal) SELECT 'gpu', 'race-' || g, true FROM generate_series(1, :n) g"),
+            {"n": RECENT_RESOURCES},
+        )
+    async with engine.connect() as conn:
+        assert await audit_double_bookings(conn, LAB) == 1  # full audit sees it
+        assert await audit_double_bookings(conn, LAB, scope=AUDIT_SCOPES["recent"]) == 0  # console scope does not
+    body = (await client.get("/api/v1/admin/conflicts", params={"table": "bookings_lab"}, headers=ADMIN)).json()
+    assert body["total_pairs"] == 0 and "most recent" in body["scope"]

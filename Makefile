@@ -3,7 +3,7 @@ PY ?= .venv/bin/python
 STRATEGY ?= constraint
 export SLOTGUARD_DATABASE_URL ?= postgresql+asyncpg://slotguard:slotguard@localhost:5432/slotguard
 
-.PHONY: help venv up down migrate run worker test test-unit test-int test-conc test-prop cov lint fmt seed bench bench-spike bench-matrix explain k6-spike k6-matrix audit web web-dev web-test demo-reset
+.PHONY: help venv up down migrate run worker test test-unit test-int test-conc test-prop cov lint fmt seed bench bench-spike bench-matrix explain k6-spike k6-matrix audit web web-dev web-test demo-reset smoke
 
 help:          ## show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -31,6 +31,9 @@ web-dev:       ## Vite dev server on :5173 (proxies /api to :8000)
 
 web-test:      ## frontend typecheck + unit tests
 	cd web && npx tsc --noEmit && npm test
+
+smoke:         ## end-to-end check of a running app: make smoke BASE=http://localhost
+	$(PY) scripts/smoke_e2e.py --base $(or $(BASE),http://localhost:8000)
 
 demo-reset:    ## regenerate demo bookings around today
 	$(PY) -m app.demo --reset
